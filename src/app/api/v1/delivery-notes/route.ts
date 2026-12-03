@@ -184,6 +184,11 @@ export async function POST(req: NextRequest) {
         driverPhone: input.driverPhone,
         vehicleNumber: input.vehicleNumber,
         transportMode: input.transportMode || "COMPANY_VEHICLE",
+        startOdometer:
+          input.startOdometer !== undefined && input.startOdometer !== null
+            ? new Prisma.Decimal(input.startOdometer)
+            : null,
+        startOdometerPhotoUrl: input.startOdometerPhotoUrl || null,
         eWayBillNumber: input.eWayBillNumber,
         contactPersonId: input.contactPersonId || null,
         notes: input.notes,

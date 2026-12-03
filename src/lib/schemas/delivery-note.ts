@@ -28,6 +28,8 @@ export const createDeliveryNoteSchema = z.object({
   driverPhone: OptionalIndianMobileSchema,
   vehicleNumber: z.string().optional().nullable(),
   transportMode: z.string().default("COMPANY_VEHICLE"),
+  startOdometer: z.coerce.number().min(0, "Start odometer cannot be negative").optional().nullable(),
+  startOdometerPhotoUrl: z.string().optional().nullable(),
   eWayBillNumber: z.string().optional().nullable(),
   contactPersonId: z.string().uuid().optional().nullable().or(z.literal("")),
   rentalAgreementId: z.string().uuid().optional().nullable().or(z.literal("")),
@@ -54,4 +56,11 @@ export const deliverNoteWithEvidenceSchema = z.object({
 });
 
 export type DeliverNoteWithEvidenceInput = z.infer<typeof deliverNoteWithEvidenceSchema>;
+
+export const startDeliveryTripSchema = z.object({
+  startOdometer: z.coerce.number().min(0, "Start odometer reading must be 0 or greater"),
+  startOdometerPhotoUrl: z.string().optional().nullable(),
+});
+
+export type StartDeliveryTripInput = z.infer<typeof startDeliveryTripSchema>;
 

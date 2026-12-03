@@ -110,6 +110,22 @@ export async function GET(req: NextRequest) {
           vehicleNumber: true,
           driverName: true,
           driverPhone: true,
+          startOdometer: true,
+          startOdometerPhotoUrl: true,
+          tripStartedAt: true,
+          tripDeliveryNotes: {
+            select: {
+              trip: {
+                select: {
+                  id: true,
+                  tripNumber: true,
+                  startOdometer: true,
+                  status: true,
+                },
+              },
+            },
+            take: 1,
+          },
           customer: { select: { id: true, name: true, primaryMobile: true, whatsappNumber: true } },
           customerSite: {
             select: {

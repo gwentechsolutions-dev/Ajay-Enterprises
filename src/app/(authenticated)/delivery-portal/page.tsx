@@ -230,6 +230,13 @@ function DeliveryPortalContent({
   const [selectedDN, setSelectedDN] = React.useState<any>(null);
   const [isDeliverModalOpen, setIsDeliverModalOpen] = React.useState(false);
   const [submittingDelivery, setSubmittingDelivery] = React.useState(false);
+
+  // Start Delivery Trip & Start Odometer Modal State (DN)
+  const [isStartTripModalOpen, setIsStartTripModalOpen] = React.useState(false);
+  const [startTripTargetDN, setStartTripTargetDN] = React.useState<any>(null);
+  const [startTripOdometer, setStartTripOdometer] = React.useState("");
+  const [startTripOdometerPhotoUrl, setStartTripOdometerPhotoUrl] = React.useState("");
+  const [submittingStartTrip, setSubmittingStartTrip] = React.useState(false);
   const [uploadingDeliveryPhoto, setUploadingDeliveryPhoto] = React.useState(false);
   const [deliveryPhotoPreview, setDeliveryPhotoPreview] = React.useState<string | null>(null);
   const [deliveryPhotoPreviews, setDeliveryPhotoPreviews] = React.useState<string[]>([]);
@@ -594,6 +601,73 @@ function DeliveryPortalContent({
     });
     setIsDeliverModalOpen(true);
     handleCaptureDeliveryGPS();
+  };
+
+  // 1b. OPEN & SUBMIT START DELIVERY TRIP MODAL (START ODOMETER)
+  const openStartTripModal = (dn: any) => {
+    setStartTripTargetDN(dn);
+    // Never pre-fill from an unrelated previous MRN; only show if already set on this DN
+    setStartTripOdometer(
+      dn.startOdometer !== null && dn.startOdometer !== undefined ? String(Number(dn.startOdometer)) : ""
+    );
+    setStartTripOdometerPhotoUrl(dn.startOdometerPhotoUrl || "");
+    setIsStartTripModalOpen(true);
+  };
+
+  const handleStartDeliveryTrip = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!startTripTargetDN) return;
+
+    const numericOdo = Number(startTripOdometer);
+    if (startTripOdometer === "" || Number.isNaN(numericOdo) || numericOdo < 0) {
+      return toast.error("Please enter or scan a valid Start Odometer reading (KM).");
+    }
+
+    try {
+      setSubmittingStartTrip(true);
+      const res = await fetch(`/api/v1/delivery-notes/${startTripTargetDN.id}/start-trip`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          startOdometer: numericOdo,
+          startOdometerPhotoUrl: startTripOdometerPhotoUrl || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || "Failed to start delivery trip.");
+      }
+
+      toast.success(`Trip started for ${startTripTargetDN.dnNumber} at ${numericOdo} KM`);
+      setIsStartTripModalOpen(false);
+
+      // Optimistic UI update
+      setData((prev: any) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          activeDeliveries: (prev.activeDeliveries || []).map((d: any) =>
+            d.id === startTripTargetDN.id
+              ? {
+                  ...d,
+                  startOdometer: numericOdo,
+                  startOdometerPhotoUrl: startTripOdometerPhotoUrl || d.startOdometerPhotoUrl,
+                  tripStartedAt: new Date().toISOString(),
+                }
+              : d
+          ),
+        };
+      });
+
+      invalidateClientCache("/api/v1/portals/delivery");
+      invalidateClientCache("/api/v1/delivery-notes");
+      invalidateClientCache("/api/v1/fleet/trips");
+      loadDeliveryFeed(true);
+    } catch (err: any) {
+      toast.error(err.message || "Failed to start delivery trip");
+    } finally {
+      setSubmittingStartTrip(false);
+    }
   };
 
   // 2. OPEN DRIVER PICKUP HANDOVER MODAL (STAGE 5, 6, 7)
@@ -1536,6 +1610,30 @@ function DeliveryPortalContent({
                                 )}
                               </div>
 
+                              {topDN.startOdometer !== null && topDN.startOdometer !== undefined ? (
+                                <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs">
+                                  <span className="font-semibold text-emerald-900">
+                                    Start Odometer: <strong className="font-mono">{Number(topDN.startOdometer)} KM</strong>
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => openStartTripModal(topDN)}
+                                    className="text-[11px] font-bold text-[#F26522] hover:underline"
+                                  >
+                                    Edit Odo
+                                  </button>
+                                </div>
+                              ) : (
+                                <Button
+                                  type="button"
+                                  onClick={() => openStartTripModal(topDN)}
+                                  className="w-full bg-[#0B1E36] hover:bg-[#071424] text-white font-bold h-10 flex items-center justify-center gap-2 shadow-sm"
+                                >
+                                  <Truck className="h-4 w-4 text-[#F26522]" />
+                                  Start Delivery Trip (Enter Start Odo)
+                                </Button>
+                              )}
+
                               <Button
                                 onClick={() => openDeliveryModal(topDN)}
                                 className="w-full bg-[#F26522] hover:bg-[#EA580C] text-white font-bold h-11 flex items-center justify-center gap-2 shadow"
@@ -1852,6 +1950,30 @@ function DeliveryPortalContent({
                                 ))}
                               </div>
                             </div>
+
+                            {dn.startOdometer !== null && dn.startOdometer !== undefined ? (
+                              <div className="flex items-center justify-between bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-xs">
+                                <span className="font-semibold text-emerald-900">
+                                  Start Odometer: <strong className="font-mono">{Number(dn.startOdometer)} KM</strong>
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => openStartTripModal(dn)}
+                                  className="text-[11px] font-bold text-[#F26522] hover:underline"
+                                >
+                                  Edit Odo
+                                </button>
+                              </div>
+                            ) : (
+                              <Button
+                                type="button"
+                                onClick={() => openStartTripModal(dn)}
+                                className="w-full bg-[#0B1E36] hover:bg-[#071424] text-white font-bold h-10 flex items-center justify-center gap-2 shadow-sm"
+                              >
+                                <Truck className="h-4 w-4 text-[#F26522]" />
+                                Start Delivery Trip (Enter Start Odo)
+                              </Button>
+                            )}
 
                             <Button
                               onClick={() => openDeliveryModal(dn)}
@@ -3156,6 +3278,83 @@ function DeliveryPortalContent({
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
               >
                 {t.btnConfirmYardArrival}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* START DELIVERY TRIP & ODOMETER MODAL (DN) */}
+      <Dialog open={isStartTripModalOpen} onOpenChange={setIsStartTripModalOpen}>
+        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-bold text-[#0B1E36] flex items-center gap-2">
+              <Truck className="h-5 w-5 text-[#F26522]" />
+              Start Delivery Trip – {startTripTargetDN?.dnNumber}
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Take a photo of the vehicle&apos;s dashboard odometer for DeepSeek AI extraction or enter the start reading manually.
+            </DialogDescription>
+          </DialogHeader>
+
+          <form onSubmit={handleStartDeliveryTrip} className="space-y-4 pt-1">
+            {startTripTargetDN && (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Customer:</span>
+                  <span className="font-bold text-slate-900">{startTripTargetDN.customer?.name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Destination Site:</span>
+                  <span className="font-semibold text-slate-800">{startTripTargetDN.customerSite?.siteName}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Vehicle:</span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {startTripTargetDN.vehicleNumber || activeVehicleNumber}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div>
+              <Label className="text-xs font-semibold block mb-1.5" required>
+                Start Odometer Reading (KM) *
+              </Label>
+              <OdometerInputWithScan
+                value={startTripOdometer}
+                onChange={(val) => setStartTripOdometer(val)}
+                vehicleId={activeTrip?.vehicleId}
+                placeholder="e.g. 45860"
+                scanButtonLabel="Scan Odo"
+                required
+                onScanSuccess={(res) => {
+                  setStartTripOdometer(String(res.odometerKm));
+                  if (res.fileUrl) setStartTripOdometerPhotoUrl(res.fileUrl);
+                }}
+              />
+              <p className="text-[11px] text-slate-500 mt-1.5">
+                Tap <strong>Scan Odo</strong> to snap a photo of the odometer and auto-fill via AI, or type the current KM reading manually.
+              </p>
+            </div>
+
+            <DialogFooter className="pt-2 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setIsStartTripModalOpen(false)}
+                disabled={submittingStartTrip}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                isLoading={submittingStartTrip}
+                loadingText="Starting Trip..."
+                disabled={submittingStartTrip}
+                className="bg-[#0B1E36] hover:bg-[#071424] text-white font-bold"
+              >
+                Save Start Odo &amp; Start Trip
               </Button>
             </DialogFooter>
           </form>

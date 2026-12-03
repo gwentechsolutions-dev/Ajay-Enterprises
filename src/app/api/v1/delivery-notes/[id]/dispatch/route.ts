@@ -35,6 +35,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       );
     }
 
+    let bodyData: { startOdometer?: number | string | null; startOdometerPhotoUrl?: string | null } = {};
+    try {
+      bodyData = await req.json();
+    } catch {
+      // Optional body
+    }
+    const providedStartOdo =
+      bodyData.startOdometer !== undefined && bodyData.startOdometer !== null && bodyData.startOdometer !== ""
+        ? Number(bodyData.startOdometer)
+        : dn.startOdometer
+          ? Number(dn.startOdometer)
+          : null;
+    const providedStartOdoPhoto = bodyData.startOdometerPhotoUrl ?? dn.startOdometerPhotoUrl ?? null;
+
     const actor = {
       id: session!.id,
       name: session!.name,
@@ -69,13 +83,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           );
         }
 
-        // 2. Mark Delivery Note as DISPATCHED
+        // 2. Mark Delivery Note as DISPATCHED (and save start odometer if provided)
         const result = await tx.deliveryNote.update({
           where: { id },
           data: {
             status: "DISPATCHED",
             dispatchedById: actor.id,
             dispatchedAt: new Date(),
+            ...(providedStartOdo !== null && !Number.isNaN(providedStartOdo)
+              ? {
+                  startOdometer: new Prisma.Decimal(providedStartOdo),
+                  startOdometerPhotoUrl: providedStartOdoPhoto,
+                  tripStartedAt: dn.tripStartedAt || new Date(),
+                }
+              : {}),
           },
         });
 

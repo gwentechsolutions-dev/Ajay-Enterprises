@@ -51,6 +51,7 @@ import { parseApiValidationErrors, formatValidationToast } from "@/lib/forms/val
 import { toast } from "sonner";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { WhatsAppShareButton } from "@/components/ui/whatsapp-share-button";
+import { OdometerInputWithScan } from "@/components/fleet/OdometerInputWithScan";
 import {
   calculatePincodeDistance,
   extractPinCode,
@@ -104,6 +105,8 @@ export default function DeliveryNotesPage() {
 
   // Dispatch stock check state
   const [dispatchYardId, setDispatchYardId] = React.useState("");
+  const [dispatchStartOdo, setDispatchStartOdo] = React.useState("");
+  const [dispatchStartOdoPhoto, setDispatchStartOdoPhoto] = React.useState("");
   const [stockBalances, setStockBalances] = React.useState<any[]>([]);
   const [loadingBalances, setLoadingBalances] = React.useState(false);
   const [yardStocks, setYardStocks] = React.useState<Record<string, number>>({});
@@ -119,6 +122,8 @@ export default function DeliveryNotesPage() {
     vehicleNumber: "KA-01-AB-1234",
     driverName: "",
     driverPhone: "",
+    startOdometer: "",
+    startOdometerPhotoUrl: "",
     notes: "",
     transportCharges: "",
     items: [
@@ -409,6 +414,8 @@ export default function DeliveryNotesPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...dnForm,
+          startOdometer: dnForm.startOdometer ? Number(dnForm.startOdometer) : null,
+          startOdometerPhotoUrl: dnForm.startOdometerPhotoUrl || null,
           transportCharges: dnForm.transportCharges ? parseFloat(dnForm.transportCharges) : 0,
           items: dnForm.items.map((it) => ({
             materialVariantId: it.materialVariantId,
@@ -455,6 +462,8 @@ export default function DeliveryNotesPage() {
       vehicleNumber: fleetVehicles[0]?.vehicleNumber || "KA-01-AB-1234",
       driverName: fleetVehicles[0]?.defaultDriver?.name || "",
       driverPhone: fleetVehicles[0]?.defaultDriver?.mobileNumber || "",
+      startOdometer: "",
+      startOdometerPhotoUrl: "",
       notes: "",
       transportCharges: "",
       items: [
@@ -482,6 +491,8 @@ export default function DeliveryNotesPage() {
       vehicleNumber: dn.vehicleNumber || "KA-01-AB-1234",
       driverName: dn.driverName || "",
       driverPhone: dn.driverPhone || "",
+      startOdometer: dn.startOdometer !== null && dn.startOdometer !== undefined ? String(Number(dn.startOdometer)) : "",
+      startOdometerPhotoUrl: dn.startOdometerPhotoUrl || "",
       notes: dn.notes || "",
       transportCharges: dn.transportCharges ? Number(dn.transportCharges).toString() : "",
       items: dn.items.map((it: any) => {
@@ -550,6 +561,10 @@ export default function DeliveryNotesPage() {
   const handleOpenDispatch = async (dn: any) => {
     setDispatchTarget(dn);
     setDispatchYardId(dn.sourceWarehouseId || "");
+    setDispatchStartOdo(
+      dn.startOdometer !== null && dn.startOdometer !== undefined ? String(Number(dn.startOdometer)) : ""
+    );
+    setDispatchStartOdoPhoto(dn.startOdometerPhotoUrl || "");
     setIsDispatchModalOpen(true);
     try {
       setLoadingBalances(true);
@@ -586,6 +601,11 @@ export default function DeliveryNotesPage() {
 
       const res = await fetch(`/api/v1/delivery-notes/${dispatchTarget.id}/dispatch`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          startOdometer: dispatchStartOdo ? Number(dispatchStartOdo) : null,
+          startOdometerPhotoUrl: dispatchStartOdoPhoto || null,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || "Failed to dispatch Delivery Note");
@@ -1788,8 +1808,32 @@ export default function DeliveryNotesPage() {
               </div>
             </div>
 
-            {/* Optional Logistics Freight & Notes */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Optional Start Odometer (AI Scan or Manual), Logistics Freight & Notes */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <div className="flex items-center justify-between h-5 mb-1.5">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Start Odometer (KM) <span className="font-normal text-slate-400">(AI Scan / Manual)</span>
+                  </Label>
+                </div>
+                <OdometerInputWithScan
+                  value={dnForm.startOdometer}
+                  onChange={(val) => setDnForm({ ...dnForm, startOdometer: val })}
+                  vehicleId={fleetVehicles.find((v) => v.vehicleNumber === dnForm.vehicleNumber)?.id}
+                  placeholder="Scan or enter start KM"
+                  scanButtonLabel="Scan Odo"
+                  onScanSuccess={(res) =>
+                    setDnForm((prev) => ({
+                      ...prev,
+                      startOdometer: String(res.odometerKm),
+                      startOdometerPhotoUrl: res.fileUrl || prev.startOdometerPhotoUrl,
+                    }))
+                  }
+                />
+                <span className="text-[10px] text-slate-500 mt-1 block">
+                  Optional at draft; driver can also scan/enter when starting the trip.
+                </span>
+              </div>
               <div>
                 <div className="flex items-center justify-between h-5 mb-1.5">
                   <Label className="text-xs font-semibold text-slate-700">
@@ -3024,6 +3068,24 @@ export default function DeliveryNotesPage() {
                       ))}
                     </div>
                   )}
+                </div>
+
+                {/* Start Odometer Reading (Optional AI Scan or Manual) */}
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold text-slate-700">
+                    Start Odometer Reading (KM) <span className="font-normal text-slate-400">(Optional — AI Scan / Manual)</span>
+                  </Label>
+                  <OdometerInputWithScan
+                    value={dispatchStartOdo}
+                    onChange={(val) => setDispatchStartOdo(val)}
+                    vehicleId={fleetVehicles.find((v) => v.vehicleNumber === dispatchTarget.vehicleNumber)?.id}
+                    placeholder="Scan odometer photo or enter KM"
+                    scanButtonLabel="Scan Odo"
+                    onScanSuccess={(res) => {
+                      setDispatchStartOdo(String(res.odometerKm));
+                      if (res.fileUrl) setDispatchStartOdoPhoto(res.fileUrl);
+                    }}
+                  />
                 </div>
 
                 {/* Warning / Informational Alert */}

@@ -1007,6 +1007,9 @@ model DeliveryNote {
   driverPhone           String?
   vehicleNumber         String?
   transportMode         String?   @default("COMPANY_VEHICLE")
+  startOdometer         Decimal?  @db.Decimal(10, 2)
+  startOdometerPhotoUrl String?
+  tripStartedAt         DateTime?
   eWayBillNumber        String?
   contactPersonId       String?   @db.Uuid
   receiverName          String?

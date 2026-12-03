@@ -75,6 +75,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       vehicleNumber,
       driverName,
       driverPhone,
+      startOdometer,
+      startOdometerPhotoUrl,
       notes,
       includeDeliveryDate,
       transportCharges,
@@ -111,6 +113,15 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           ...(vehicleNumber !== undefined ? { vehicleNumber } : {}),
           ...(driverName !== undefined ? { driverName } : {}),
           ...(driverPhone !== undefined ? { driverPhone } : {}),
+          ...(startOdometer !== undefined
+            ? {
+                startOdometer:
+                  startOdometer !== null && startOdometer !== ""
+                    ? new Prisma.Decimal(startOdometer)
+                    : null,
+              }
+            : {}),
+          ...(startOdometerPhotoUrl !== undefined ? { startOdometerPhotoUrl: startOdometerPhotoUrl || null } : {}),
           ...(notes !== undefined ? { notes } : {}),
           ...(includeDeliveryDate !== undefined ? { includeDeliveryDate } : {}),
           ...(transportCharges !== undefined
