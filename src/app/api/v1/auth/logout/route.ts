@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSession } from "@/lib/auth";
+import { getSession, invalidateUserSessionCache } from "@/lib/auth";
 import { logAuditEvent } from "@/lib/audit";
 import { createClient as createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -7,6 +7,7 @@ export async function POST() {
   const session = await getSession();
 
   if (session) {
+    invalidateUserSessionCache(session.supabaseId || undefined);
     await logAuditEvent({
       userId: session.id,
       userName: session.name,

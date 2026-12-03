@@ -38,6 +38,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { getDefaultPortalForRole, isExecutiveRole, isRouteAllowedForRole } from "@/lib/portal-routing";
+import { fetchWithClientCache } from "@/lib/client-cache";
 
 interface TopbarProps {
   user: SessionUser;
@@ -80,15 +81,19 @@ export function Topbar({ user, onMenuToggle }: TopbarProps) {
     }
   }, []);
 
-  const fetchNotifications = React.useCallback(async () => {
+  const fetchNotifications = React.useCallback(async (forceRefresh = false) => {
     try {
-      setLoadingNotifications(true);
-      const res = await fetch("/api/v1/notifications");
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data?.notifications) {
-          setNotifications(json.data.notifications);
-        }
+      const data = await fetchWithClientCache("/api/v1/notifications", {
+        ttlMs: 30_000,
+        forceRefresh,
+        onBackgroundUpdate: (fresh) => {
+          if (fresh?.notifications) {
+            setNotifications(fresh.notifications);
+          }
+        },
+      });
+      if (data?.notifications) {
+        setNotifications(data.notifications);
       }
     } catch (e) {
       console.error("Failed to load notifications", e);
@@ -100,7 +105,7 @@ export function Topbar({ user, onMenuToggle }: TopbarProps) {
   // Fetch notifications on mount and set polling interval (60s)
   React.useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 60000);
+    const interval = setInterval(() => fetchNotifications(true), 60000);
     return () => clearInterval(interval);
   }, [fetchNotifications]);
 

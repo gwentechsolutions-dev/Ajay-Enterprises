@@ -35,6 +35,7 @@ import { FormFieldError } from "@/components/ui/form-field-error";
 import { FormErrorSummary } from "@/components/ui/form-error-summary";
 import { useFormValidation } from "@/lib/forms";
 import { formatValidationToast, parseApiValidationErrors } from "@/lib/forms/validation-mapper";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 import { toast } from "sonner";
 
 export default function SuppliersPage() {
@@ -80,12 +81,16 @@ export default function SuppliersPage() {
 
   const [form, setForm] = React.useState(initialForm);
 
-  const fetchSuppliers = React.useCallback(async () => {
+  const fetchSuppliers = React.useCallback(async (forceRefresh = false) => {
     try {
-      setLoading(true);
-      const res = await fetch("/api/v1/suppliers");
-      const data = await res.json();
-      if (data.success) setSuppliers(data.data);
+      if (forceRefresh) {
+        invalidateClientCache("/api/v1/suppliers");
+      }
+      const data = await fetchWithClientCache("/api/v1/suppliers", {
+        forceRefresh,
+        onBackgroundUpdate: (fresh) => setSuppliers(fresh),
+      });
+      if (data) setSuppliers(data);
     } catch {
       toast.error("Failed to load supplier directory.");
     } finally {

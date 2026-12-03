@@ -10,6 +10,8 @@ interface CacheEntry<T> {
 }
 
 const memoryCache = new Map<string, CacheEntry<any>>();
+const inFlightRequests = new Map<string, Promise<any>>();
+const bgRevalidating = new Set<string>();
 
 function getSessionStorageCache<T>(key: string): CacheEntry<T> | null {
   if (typeof window === "undefined") return null;
@@ -77,7 +79,8 @@ export async function fetchWithClientCache<T = any>(
 
   if (cached && !options?.forceRefresh) {
     const isStale = now - cached.timestamp > ttl;
-    if (isStale) {
+    if (isStale && !bgRevalidating.has(url)) {
+      bgRevalidating.add(url);
       // Transparent background revalidation (bypasses browser HTTP cache)
       const bustUrl = `${url}${url.includes("?") ? "&" : "?"}_t=${Date.now()}`;
       fetch(bustUrl, { cache: "no-store" })
@@ -90,27 +93,51 @@ export async function fetchWithClientCache<T = any>(
             options?.onBackgroundUpdate?.(json.data);
           }
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => {
+          bgRevalidating.delete(url);
+        });
     }
     return cached.data as T;
+  }
+
+  // Deduplicate concurrent network requests for the same URL
+  if (!options?.forceRefresh) {
+    const existing = inFlightRequests.get(url);
+    if (existing) {
+      return existing as Promise<T>;
+    }
   }
 
   // Network fetch: always use no-store and bust cache when forceRefresh is requested
   const fetchUrl = options?.forceRefresh
     ? `${url}${url.includes("?") ? "&" : "?"}_t=${Date.now()}`
     : url;
-  const res = await fetch(fetchUrl, {
-    cache: "no-store",
-  });
-  const json = await res.json();
-  if (!res.ok || !json.success) {
-    throw new Error(json.error?.message || `Request to ${url} failed`);
+
+  const requestPromise = (async () => {
+    try {
+      const res = await fetch(fetchUrl, {
+        cache: "no-store",
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        throw new Error(json.error?.message || `Request to ${url} failed`);
+      }
+
+      const newEntry = { data: json.data, timestamp: Date.now() };
+      memoryCache.set(url, newEntry);
+      setSessionStorageCache(url, newEntry);
+      return json.data as T;
+    } finally {
+      inFlightRequests.delete(url);
+    }
+  })();
+
+  if (!options?.forceRefresh) {
+    inFlightRequests.set(url, requestPromise);
   }
 
-  const newEntry = { data: json.data, timestamp: Date.now() };
-  memoryCache.set(url, newEntry);
-  setSessionStorageCache(url, newEntry);
-  return json.data as T;
+  return requestPromise;
 }
 
 /**

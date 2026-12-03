@@ -30,6 +30,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 import { toast } from "sonner";
 
 export default function StockTransfersPage() {
@@ -79,24 +80,33 @@ export default function StockTransfersPage() {
     }>,
   });
 
-  const loadData = React.useCallback(async () => {
+  const loadData = React.useCallback(async (forceRefresh = false) => {
     try {
-      setLoading(true);
-      const [stnRes, whRes, varRes] = await Promise.all([
-        fetch("/api/v1/stock-transfers"),
-        fetch("/api/v1/warehouses"),
-        fetch("/api/v1/materials/variants"),
-      ]);
-
+      if (forceRefresh) {
+        setLoading(true);
+        invalidateClientCache("/api/v1/stock-transfers");
+      }
       const [stnData, whData, varData] = await Promise.all([
-        stnRes.json(),
-        whRes.json(),
-        varRes.json(),
+        fetchWithClientCache("/api/v1/stock-transfers", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setTransfers(Array.isArray(fresh) ? fresh : []),
+        }),
+        fetchWithClientCache("/api/v1/warehouses", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setWarehouses(Array.isArray(fresh) ? fresh : []),
+        }),
+        fetchWithClientCache("/api/v1/materials/variants", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setVariants(Array.isArray(fresh) ? fresh : []),
+        }),
       ]);
 
-      if (stnData.success) setTransfers(Array.isArray(stnData.data) ? stnData.data : []);
-      if (whData.success) setWarehouses(Array.isArray(whData.data) ? whData.data : []);
-      if (varData.success) setVariants(Array.isArray(varData.data) ? varData.data : []);
+      if (stnData) setTransfers(Array.isArray(stnData) ? stnData : []);
+      if (whData) setWarehouses(Array.isArray(whData) ? whData : []);
+      if (varData) setVariants(Array.isArray(varData) ? varData : []);
     } catch {
       toast.error("Failed to load stock transfers.");
     } finally {

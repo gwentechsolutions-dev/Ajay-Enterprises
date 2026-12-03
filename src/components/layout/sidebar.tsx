@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Building2,
@@ -181,6 +181,7 @@ interface SidebarProps {
 
 export function Sidebar({ user, isCollapsed, setIsCollapsed, mobileOpen, setMobileOpen }: SidebarProps) {
   const pathname = usePathname();
+  const router = useRouter();
 
   // Auto-close mobile drawer when pathname changes
   React.useEffect(() => {
@@ -293,6 +294,9 @@ export function Sidebar({ user, isCollapsed, setIsCollapsed, mobileOpen, setMobi
                   <Link
                     key={item.title}
                     href={item.href}
+                    prefetch={false}
+                    onMouseEnter={() => router.prefetch(item.href)}
+                    onFocus={() => router.prefetch(item.href)}
                     onClick={() => setMobileOpen(false)}
                     title={isCollapsed ? item.title : undefined}
                     draggable={false}

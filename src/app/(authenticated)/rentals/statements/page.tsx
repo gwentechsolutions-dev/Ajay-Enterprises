@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 
 export default function RentalStatementsPage() {
   const [statements, setStatements] = React.useState<any[]>([]);
@@ -86,13 +87,19 @@ export default function RentalStatementsPage() {
   const [detailedStatement, setDetailedStatement] = React.useState<any>(null);
   const [isLoadingDetail, setIsLoadingDetail] = React.useState(false);
 
-  const fetchStatements = React.useCallback(async () => {
-    setIsLoading(true);
+  const fetchStatements = React.useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) {
+      setIsLoading(true);
+      invalidateClientCache("/api/v1/rentals/statements");
+    }
     try {
-      const res = await fetch("/api/v1/rentals/statements");
-      const json = await res.json();
-      if (json.success) {
-        setStatements(json.data || []);
+      const data = await fetchWithClientCache("/api/v1/rentals/statements", {
+        forceRefresh,
+        ttlMs: 30_000,
+        onBackgroundUpdate: (fresh) => setStatements(fresh || []),
+      });
+      if (data) {
+        setStatements(data || []);
       }
     } catch (err) {
       console.error("Failed to load statements:", err);
@@ -104,11 +111,11 @@ export default function RentalStatementsPage() {
   React.useEffect(() => {
     fetchStatements();
 
-    fetch("/api/v1/customers")
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.success) setCustomers(j.data || []);
-      })
+    fetchWithClientCache("/api/v1/customers", {
+      ttlMs: 120_000,
+      onBackgroundUpdate: (fresh) => setCustomers(fresh || []),
+    })
+      .then((data) => setCustomers(data || []))
       .catch(() => {});
   }, [fetchStatements]);
 
@@ -320,7 +327,7 @@ export default function RentalStatementsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchStatements}
+            onClick={() => fetchStatements(true)}
             isLoading={isLoading}
             loadingText="Refreshing..."
             className="text-xs"

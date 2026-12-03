@@ -3,7 +3,7 @@ import { createClient as createServerSupabaseClient } from "./supabase/server";
 import { createAdminClient } from "./supabase/admin";
 import { db } from "./db";
 
-const USER_CACHE_TTL_MS = 15_000;
+const USER_CACHE_TTL_MS = 60_000;
 const userProfileCache = new Map<string, { user: SessionUser; expiresAt: number }>();
 
 export function invalidateUserSessionCache(supabaseIdOrEmail?: string): void {
@@ -81,16 +81,31 @@ const getSessionInternal = cache(async (): Promise<SessionUser | null> => {
 
   try {
     const supabase = await createServerSupabaseClient();
-    const {
-      data: { user: authUser },
-      error,
-    } = await supabase.auth.getUser();
+    let authUserId: string | undefined;
+    let authUserEmail: string | undefined;
 
-    if (error || !authUser) {
+    // Fast JWT claims verification (avoids remote Supabase Auth HTTP roundtrip on every API/page call)
+    const { data: claimsData } = await supabase.auth.getClaims();
+    if (claimsData?.claims?.sub) {
+      authUserId = claimsData.claims.sub;
+      authUserEmail = typeof claimsData.claims.email === "string" ? claimsData.claims.email : undefined;
+    } else {
+      const {
+        data: { user: authUser },
+        error,
+      } = await supabase.auth.getUser();
+      if (error || !authUser) {
+        return null;
+      }
+      authUserId = authUser.id;
+      authUserEmail = authUser.email;
+    }
+
+    if (!authUserId) {
       return null;
     }
 
-    const cacheKey = authUser.id;
+    const cacheKey = authUserId;
     const cached = userProfileCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.user;
@@ -100,8 +115,8 @@ const getSessionInternal = cache(async (): Promise<SessionUser | null> => {
     const user = await db.user.findFirst({
       where: {
         OR: [
-          { supabaseId: authUser.id },
-          { email: authUser.email?.toLowerCase().trim() },
+          { supabaseId: authUserId },
+          ...(authUserEmail ? [{ email: authUserEmail.toLowerCase().trim() }] : []),
         ],
       },
       select: {
@@ -126,16 +141,16 @@ const getSessionInternal = cache(async (): Promise<SessionUser | null> => {
     }
 
     // If supabaseId wasn't previously linked, link it asynchronously
-    if (!user.supabaseId && authUser.id) {
+    if (!user.supabaseId && authUserId) {
       db.user.update({
         where: { id: user.id },
-        data: { supabaseId: authUser.id },
+        data: { supabaseId: authUserId },
       }).catch(() => {});
     }
 
     const sessionUser: SessionUser = {
       id: user.id,
-      supabaseId: authUser.id,
+      supabaseId: authUserId,
       userCode: user.userCode,
       name: user.name,
       email: user.email,

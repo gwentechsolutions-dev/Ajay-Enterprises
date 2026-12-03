@@ -17,6 +17,7 @@ import { GitBranch, Plus, Edit2, Trash2, Building2, MapPin, Phone, Mail, Warehou
 import { toast } from "sonner";
 import { setReactHookFormErrors, formatValidationToast, parseApiValidationErrors } from "@/lib/forms/validation-mapper";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 
 const BRANCH_TYPES = [
   { value: "MAIN_OFFICE", label: "Main Head Office" },
@@ -73,23 +74,25 @@ export default function BranchesPage() {
     }));
   }, [staffUsers]);
 
-  const fetchBranches = React.useCallback(async () => {
+  const fetchBranches = React.useCallback(async (forceRefresh = false) => {
     try {
-      setLoading(true);
-      const [res, uRes] = await Promise.all([
-        fetch("/api/v1/branches"),
-        fetch("/api/v1/users?limit=100&status=ACTIVE"),
-      ]);
+      if (forceRefresh) {
+        invalidateClientCache("/api/v1/branches");
+        invalidateClientCache("/api/v1/users");
+      }
       const [data, uData] = await Promise.all([
-        res.json(),
-        uRes.ok ? uRes.json() : Promise.resolve({ success: false, data: [] }),
+        fetchWithClientCache("/api/v1/branches", {
+          forceRefresh,
+          onBackgroundUpdate: (fresh) => setBranches(fresh),
+        }),
+        fetchWithClientCache("/api/v1/users?limit=100&status=ACTIVE", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => Array.isArray(fresh) && setStaffUsers(fresh),
+        }).catch(() => []),
       ]);
-      if (data.success) {
-        setBranches(data.data);
-      }
-      if (uData.success && Array.isArray(uData.data)) {
-        setStaffUsers(uData.data);
-      }
+      if (data) setBranches(data);
+      if (Array.isArray(uData)) setStaffUsers(uData);
     } catch {
       toast.error("Failed to load branches");
     } finally {
@@ -467,4 +470,3 @@ export default function BranchesPage() {
     </div>
   );
 }
-

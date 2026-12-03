@@ -17,6 +17,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 
 export default function AccountingDashboardPage() {
   const [tb, setTb] = React.useState<any | null>(null);
@@ -26,21 +27,33 @@ export default function AccountingDashboardPage() {
   const [isSeeding, setIsSeeding] = React.useState(false);
   const [message, setMessage] = React.useState<string | null>(null);
 
-  const loadData = async () => {
-    setIsLoading(true);
+  const loadData = async (forceRefresh = false) => {
+    if (forceRefresh) {
+      setIsLoading(true);
+      invalidateClientCache("/api/v1/accounting/reports");
+    }
     try {
-      const [tbRes, pnlRes, gstRes] = await Promise.all([
-        fetch("/api/v1/accounting/reports/trial-balance"),
-        fetch("/api/v1/accounting/reports/profit-loss"),
-        fetch("/api/v1/accounting/reports/gst"),
+      const [tbData, pnlData, gstData] = await Promise.all([
+        fetchWithClientCache("/api/v1/accounting/reports/trial-balance", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setTb(fresh),
+        }),
+        fetchWithClientCache("/api/v1/accounting/reports/profit-loss", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setPnl(fresh),
+        }),
+        fetchWithClientCache("/api/v1/accounting/reports/gst", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setGst(fresh),
+        }),
       ]);
-      const tbData = await tbRes.json();
-      const pnlData = await pnlRes.json();
-      const gstData = await gstRes.json();
 
-      if (tbData.success) setTb(tbData.data);
-      if (pnlData.success) setPnl(pnlData.data);
-      if (gstData.success) setGst(gstData.data);
+      if (tbData) setTb(tbData);
+      if (pnlData) setPnl(pnlData);
+      if (gstData) setGst(gstData);
     } catch (err) {
       console.error("Failed to load accounting dashboard data", err);
     } finally {
@@ -94,7 +107,7 @@ export default function AccountingDashboardPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={loadData}
+            onClick={() => loadData(true)}
             disabled={isLoading}
             className="border-slate-300 hover:bg-slate-50"
           >

@@ -3,21 +3,29 @@
 import * as React from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowRight, X } from "lucide-react";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 
 export function DemoModeBanner() {
   const [activeRunNumber, setActiveRunNumber] = React.useState<string | null>(null);
   const [dismissed, setDismissed] = React.useState(false);
 
-  const checkStatus = React.useCallback(async () => {
+  const checkStatus = React.useCallback(async (forceRefresh = false) => {
     try {
-      const res = await fetch("/api/v1/demo-data");
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data?.isLoaded && json.data?.activeRun) {
-          setActiveRunNumber(json.data.activeRun.runNumber);
-        } else {
-          setActiveRunNumber(null);
-        }
+      const data = await fetchWithClientCache("/api/v1/demo-data", {
+        ttlMs: 120_000,
+        forceRefresh,
+        onBackgroundUpdate: (fresh) => {
+          if (fresh?.isLoaded && fresh?.activeRun) {
+            setActiveRunNumber(fresh.activeRun.runNumber);
+          } else {
+            setActiveRunNumber(null);
+          }
+        },
+      });
+      if (data?.isLoaded && data?.activeRun) {
+        setActiveRunNumber(data.activeRun.runNumber);
+      } else {
+        setActiveRunNumber(null);
       }
     } catch {
       // Silently fail if network unavailable
@@ -28,7 +36,8 @@ export function DemoModeBanner() {
     checkStatus();
 
     const handleStatusChanged = () => {
-      checkStatus();
+      invalidateClientCache("/api/v1/demo-data");
+      checkStatus(true);
     };
 
     window.addEventListener("demo-status-changed", handleStatusChanged);

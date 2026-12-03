@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
 import { MOVEMENT_TYPES } from "@/lib/schemas/inventory";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 import { toast } from "sonner";
 
 export default function MovementsPage() {
@@ -84,26 +85,39 @@ export default function MovementsPage() {
     remarks: "",
   });
 
-  const fetchData = React.useCallback(async () => {
+  const fetchData = React.useCallback(async (forceRefresh = false) => {
     try {
-      setLoading(true);
-      const [mRes, vRes, wRes, cRes] = await Promise.all([
-        fetch("/api/v1/inventory/movements"),
-        fetch("/api/v1/materials/variants"),
-        fetch("/api/v1/warehouses"),
-        fetch("/api/v1/customers"),
-      ]);
+      if (forceRefresh) {
+        setLoading(true);
+        invalidateClientCache("/api/v1/inventory/movements");
+      }
       const [mData, vData, wData, cData] = await Promise.all([
-        mRes.json(),
-        vRes.json(),
-        wRes.json(),
-        cRes.json(),
+        fetchWithClientCache("/api/v1/inventory/movements", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setMovements(fresh),
+        }),
+        fetchWithClientCache("/api/v1/materials/variants", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setVariants(fresh),
+        }),
+        fetchWithClientCache("/api/v1/warehouses", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setWarehouses(fresh),
+        }),
+        fetchWithClientCache("/api/v1/customers", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setCustomers(fresh),
+        }),
       ]);
 
-      if (mData.success) setMovements(mData.data);
-      if (vData.success) setVariants(vData.data);
-      if (wData.success) setWarehouses(wData.data);
-      if (cData.success) setCustomers(cData.data);
+      if (mData) setMovements(mData);
+      if (vData) setVariants(vData);
+      if (wData) setWarehouses(wData);
+      if (cData) setCustomers(cData);
     } catch {
       toast.error("Failed to load inventory movement ledger.");
     } finally {

@@ -29,6 +29,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
 import { TableSkeleton } from "@/components/ui/loading-states";
+import { fetchWithClientCache } from "@/lib/client-cache";
 import { toast } from "sonner";
 
 export default function InventoryDashboardPage() {
@@ -39,12 +40,15 @@ export default function InventoryDashboardPage() {
   const [loadingReport, setLoadingReport] = React.useState(false);
   const [search, setSearch] = React.useState("");
 
-  const fetchSummary = React.useCallback(async () => {
+  const fetchSummary = React.useCallback(async (forceRefresh = false) => {
     try {
-      setLoadingSummary(true);
-      const res = await fetch("/api/v1/inventory/dashboard-summary");
-      const data = await res.json();
-      if (data.success) setSummary(data.data);
+      if (forceRefresh) setLoadingSummary(true);
+      const data = await fetchWithClientCache("/api/v1/inventory/dashboard-summary", {
+        forceRefresh,
+        ttlMs: 30_000,
+        onBackgroundUpdate: (fresh) => setSummary(fresh),
+      });
+      if (data) setSummary(data);
     } catch {
       toast.error("Failed to load inventory metrics.");
     } finally {
@@ -52,12 +56,15 @@ export default function InventoryDashboardPage() {
     }
   }, []);
 
-  const fetchReport = React.useCallback(async (type: string) => {
+  const fetchReport = React.useCallback(async (type: string, forceRefresh = false) => {
     try {
-      setLoadingReport(true);
-      const res = await fetch(`/api/v1/inventory/reports?type=${type}`);
-      const data = await res.json();
-      if (data.success) setReportData(data.data.reportData || []);
+      if (forceRefresh) setLoadingReport(true);
+      const data = await fetchWithClientCache(`/api/v1/inventory/reports?type=${type}`, {
+        forceRefresh,
+        ttlMs: 30_000,
+        onBackgroundUpdate: (fresh) => setReportData(fresh?.reportData || []),
+      });
+      if (data) setReportData(data.reportData || []);
     } catch {
       toast.error("Failed to generate stock report.");
     } finally {

@@ -17,18 +17,22 @@ import {
   Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { fetchWithClientCache } from "@/lib/client-cache";
 
 export default function RentalDashboardPage() {
   const [data, setData] = React.useState<any>(null);
   const [isLoading, setIsLoading] = React.useState(true);
 
-  const fetchDashboard = React.useCallback(async () => {
-    setIsLoading(true);
+  const fetchDashboard = React.useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) setIsLoading(true);
     try {
-      const res = await fetch("/api/v1/rentals/dashboard");
-      const json = await res.json();
-      if (json.success) {
-        setData(json.data);
+      const json = await fetchWithClientCache("/api/v1/rentals/dashboard", {
+        forceRefresh,
+        ttlMs: 30_000,
+        onBackgroundUpdate: (fresh) => setData(fresh),
+      });
+      if (json) {
+        setData(json);
       }
     } catch (err) {
       console.error("Failed to load rental dashboard:", err);
@@ -63,7 +67,7 @@ export default function RentalDashboardPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchDashboard}
+            onClick={() => fetchDashboard(true)}
             disabled={isLoading}
             className="text-xs"
           >

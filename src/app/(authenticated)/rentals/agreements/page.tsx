@@ -39,6 +39,7 @@ import {
 import { toast } from "sonner";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 
 export default function RentalAgreementsPage() {
   const [agreements, setAgreements] = React.useState<any[]>([]);
@@ -102,13 +103,19 @@ export default function RentalAgreementsPage() {
     onConfirm: () => {},
   });
 
-  const fetchAgreements = React.useCallback(async () => {
-    setIsLoading(true);
+  const fetchAgreements = React.useCallback(async (forceRefresh = false) => {
+    if (forceRefresh) {
+      setIsLoading(true);
+      invalidateClientCache("/api/v1/rentals/agreements");
+    }
     try {
-      const res = await fetch("/api/v1/rentals/agreements");
-      const json = await res.json();
-      if (json.success) {
-        setAgreements(json.data);
+      const data = await fetchWithClientCache("/api/v1/rentals/agreements", {
+        forceRefresh,
+        ttlMs: 30_000,
+        onBackgroundUpdate: (fresh) => setAgreements(fresh),
+      });
+      if (data) {
+        setAgreements(data);
       }
     } catch (err) {
       console.error("Failed to fetch agreements:", err);
@@ -126,19 +133,19 @@ export default function RentalAgreementsPage() {
       }
     }
 
-    // Fetch Master Data
-    fetch("/api/v1/customers")
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.success) setCustomers(j.data || []);
-      })
+    // Fetch Master Data from instant client cache
+    fetchWithClientCache("/api/v1/customers", {
+      ttlMs: 120_000,
+      onBackgroundUpdate: (fresh) => setCustomers(fresh || []),
+    })
+      .then((data) => setCustomers(data || []))
       .catch(() => {});
 
-    fetch("/api/v1/materials/variants")
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.success) setVariants(j.data || []);
-      })
+    fetchWithClientCache("/api/v1/materials/variants", {
+      ttlMs: 120_000,
+      onBackgroundUpdate: (fresh) => setVariants(fresh || []),
+    })
+      .then((data) => setVariants(data || []))
       .catch(() => {});
   }, [fetchAgreements]);
 
@@ -481,7 +488,7 @@ export default function RentalAgreementsPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={fetchAgreements}
+            onClick={() => fetchAgreements(true)}
             disabled={isLoading}
             className="text-xs"
           >

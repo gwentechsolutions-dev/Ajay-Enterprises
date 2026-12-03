@@ -18,6 +18,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 
 export default function FleetOverviewPage() {
   const [vehicles, setVehicles] = React.useState<any[]>([]);
@@ -25,24 +26,33 @@ export default function FleetOverviewPage() {
   const [alerts, setAlerts] = React.useState<any>({ vehicleAlerts: [], driverAlerts: [] });
   const [isLoading, setIsLoading] = React.useState(true);
 
-  const loadData = async () => {
-    setIsLoading(true);
+  const loadData = async (forceRefresh = false) => {
+    if (forceRefresh) {
+      setIsLoading(true);
+      invalidateClientCache("/api/v1/fleet");
+    }
     try {
-      const [vRes, tRes, aRes] = await Promise.all([
-        fetch("/api/v1/fleet/vehicles"),
-        fetch("/api/v1/fleet/trips"),
-        fetch("/api/v1/fleet/alerts"),
-      ]);
-
       const [vData, tData, aData] = await Promise.all([
-        vRes.json(),
-        tRes.json(),
-        aRes.json(),
+        fetchWithClientCache("/api/v1/fleet/vehicles", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setVehicles(fresh),
+        }),
+        fetchWithClientCache("/api/v1/fleet/trips", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setTrips(fresh),
+        }),
+        fetchWithClientCache("/api/v1/fleet/alerts", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setAlerts(fresh),
+        }),
       ]);
 
-      if (vData.success) setVehicles(vData.data);
-      if (tData.success) setTrips(tData.data);
-      if (aData.success) setAlerts(aData.data);
+      if (vData) setVehicles(vData);
+      if (tData) setTrips(tData);
+      if (aData) setAlerts(aData);
     } catch (err) {
       console.error("Failed to load fleet data", err);
     } finally {
@@ -77,7 +87,7 @@ export default function FleetOverviewPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={loadData}
+            onClick={() => loadData(true)}
             disabled={isLoading}
             className="border-slate-300 hover:bg-slate-50"
           >

@@ -18,6 +18,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 
 export default function LabourOverviewPage() {
   const [workers, setWorkers] = React.useState<any[]>([]);
@@ -28,27 +29,39 @@ export default function LabourOverviewPage() {
 
   const todayStr = new Date().toISOString().split("T")[0];
 
-  const loadData = async () => {
-    setIsLoading(true);
+  const loadData = async (forceRefresh = false) => {
+    if (forceRefresh) {
+      setIsLoading(true);
+      invalidateClientCache("/api/v1/labour");
+    }
     try {
-      const [wRes, aRes, sRes, attRes] = await Promise.all([
-        fetch("/api/v1/labour/workers"),
-        fetch("/api/v1/labour/advances"),
-        fetch("/api/v1/labour/wages/settlements"),
-        fetch(`/api/v1/labour/attendance?date=${todayStr}`),
-      ]);
-
       const [wData, aData, sData, attData] = await Promise.all([
-        wRes.json(),
-        aRes.json(),
-        sRes.json(),
-        attRes.json(),
+        fetchWithClientCache("/api/v1/labour/workers", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setWorkers(fresh),
+        }),
+        fetchWithClientCache("/api/v1/labour/advances", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setAdvances(fresh),
+        }),
+        fetchWithClientCache("/api/v1/labour/wages/settlements", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setSettlements(fresh),
+        }),
+        fetchWithClientCache(`/api/v1/labour/attendance?date=${todayStr}`, {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setAttendance(fresh),
+        }),
       ]);
 
-      if (wData.success) setWorkers(wData.data);
-      if (aData.success) setAdvances(aData.data);
-      if (sData.success) setSettlements(sData.data);
-      if (attData.success) setAttendance(attData.data);
+      if (wData) setWorkers(wData);
+      if (aData) setAdvances(aData);
+      if (sData) setSettlements(sData);
+      if (attData) setAttendance(attData);
     } catch (err) {
       console.error("Failed to load labour overview data", err);
     } finally {
@@ -90,7 +103,7 @@ export default function LabourOverviewPage() {
           <Button
             variant="outline"
             size="sm"
-            onClick={loadData}
+            onClick={() => loadData(true)}
             disabled={isLoading}
             className="border-slate-300 hover:bg-slate-50"
           >

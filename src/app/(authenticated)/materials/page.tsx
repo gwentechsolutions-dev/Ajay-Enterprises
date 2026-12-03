@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/dialog";
 import { SearchableCombobox } from "@/components/ui/searchable-combobox";
 import { BulkMaterialImportModal } from "@/components/materials/bulk-material-import-modal";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 import { toast } from "sonner";
 
 export default function MaterialsPage() {
@@ -78,19 +79,31 @@ export default function MaterialsPage() {
   });
   const [rateForm, setRateForm] = React.useState({ rentalRate: "", reason: "" });
 
-  const fetchData = React.useCallback(async () => {
+  const fetchData = React.useCallback(async (forceRefresh = false) => {
     try {
-      setLoading(true);
-      const [vRes, cRes, tRes] = await Promise.all([
-        fetch("/api/v1/materials/variants"),
-        fetch("/api/v1/materials/categories"),
-        fetch("/api/v1/materials/types"),
+      if (forceRefresh) {
+        invalidateClientCache("/api/v1/materials");
+      }
+      const [vData, cData, tData] = await Promise.all([
+        fetchWithClientCache("/api/v1/materials/variants", {
+          forceRefresh,
+          onBackgroundUpdate: (fresh) => setVariants(fresh),
+        }),
+        fetchWithClientCache("/api/v1/materials/categories", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setCategories(fresh),
+        }),
+        fetchWithClientCache("/api/v1/materials/types", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setTypes(fresh),
+        }),
       ]);
-      const [vData, cData, tData] = await Promise.all([vRes.json(), cRes.json(), tRes.json()]);
 
-      if (vData.success) setVariants(vData.data);
-      if (cData.success) setCategories(cData.data);
-      if (tData.success) setTypes(tData.data);
+      if (vData) setVariants(vData);
+      if (cData) setCategories(cData);
+      if (tData) setTypes(tData);
     } catch {
       toast.error("Failed to load material catalogue.");
     } finally {

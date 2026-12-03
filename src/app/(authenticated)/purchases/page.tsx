@@ -35,6 +35,7 @@ import { SearchableCombobox } from "@/components/ui/searchable-combobox";
 import { toast } from "sonner";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { parseApiValidationErrors, formatValidationToast } from "@/lib/forms/validation-mapper";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 
 export default function PurchasesPage() {
   const [orders, setOrders] = React.useState<any[]>([]);
@@ -101,30 +102,45 @@ export default function PurchasesPage() {
     }>,
   });
 
-  const loadData = React.useCallback(async () => {
+  const loadData = React.useCallback(async (forceRefresh = false) => {
     try {
-      setLoading(true);
-      const [poRes, supRes, brRes, whRes, varRes] = await Promise.all([
-        fetch("/api/v1/purchases/orders"),
-        fetch("/api/v1/suppliers"),
-        fetch("/api/v1/branches"),
-        fetch("/api/v1/warehouses"),
-        fetch("/api/v1/materials/variants"),
-      ]);
-
+      if (forceRefresh) {
+        setLoading(true);
+        invalidateClientCache("/api/v1/purchases");
+      }
       const [poData, supData, brData, whData, varData] = await Promise.all([
-        poRes.json(),
-        supRes.json(),
-        brRes.json(),
-        whRes.json(),
-        varRes.json(),
+        fetchWithClientCache("/api/v1/purchases/orders", {
+          forceRefresh,
+          ttlMs: 30_000,
+          onBackgroundUpdate: (fresh) => setOrders(fresh),
+        }),
+        fetchWithClientCache("/api/v1/suppliers", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setSuppliers(fresh),
+        }),
+        fetchWithClientCache("/api/v1/branches", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setBranches(fresh),
+        }),
+        fetchWithClientCache("/api/v1/warehouses", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setWarehouses(fresh),
+        }),
+        fetchWithClientCache("/api/v1/materials/variants", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setVariants(fresh),
+        }),
       ]);
 
-      if (poData.success) setOrders(poData.data);
-      if (supData.success) setSuppliers(supData.data);
-      if (brData.success) setBranches(brData.data);
-      if (whData.success) setWarehouses(whData.data);
-      if (varData.success) setVariants(varData.data);
+      if (poData) setOrders(poData);
+      if (supData) setSuppliers(supData);
+      if (brData) setBranches(brData);
+      if (whData) setWarehouses(whData);
+      if (varData) setVariants(varData);
     } catch {
       toast.error("Failed to load purchase operations data.");
     } finally {

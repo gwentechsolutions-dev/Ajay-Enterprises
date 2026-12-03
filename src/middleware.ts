@@ -41,10 +41,20 @@ export async function middleware(request: NextRequest) {
         },
       });
 
-      // Refreshes session if expired
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      // Fast local/JWKS JWT verification first; only hit remote Auth server if a refresh is needed
+      let isAuthenticated = false;
+      const { data: claimsData } = await supabase.auth.getClaims();
+      if (claimsData?.claims?.sub) {
+        isAuthenticated = true;
+      } else {
+        const hasAuthCookie = request.cookies.getAll().some((c) => c.name.includes("-auth-token"));
+        if (hasAuthCookie) {
+          const {
+            data: { user },
+          } = await supabase.auth.getUser();
+          isAuthenticated = !!user;
+        }
+      }
 
       const isAuthPage =
         pathname === "/login" ||
@@ -64,7 +74,7 @@ export async function middleware(request: NextRequest) {
         pathname.startsWith("/api/v1/auth/reset-password");
 
       // Redirect unauthenticated web page visits to /login preserving intended destination
-      if (!user && !isPublicPage && !isPublicApi && !pathname.startsWith("/api/")) {
+      if (!isAuthenticated && !isPublicPage && !isPublicApi && !pathname.startsWith("/api/")) {
         const url = request.nextUrl.clone();
         url.pathname = "/login";
         const target = pathname + (request.nextUrl.search || "");

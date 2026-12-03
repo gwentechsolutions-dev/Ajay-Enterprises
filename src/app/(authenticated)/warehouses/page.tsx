@@ -18,6 +18,7 @@ import { Warehouse as WarehouseIcon, Plus, Edit2, Trash2, MapPin, Phone, Compass
 import { toast } from "sonner";
 import { setReactHookFormErrors, formatValidationToast, parseApiValidationErrors } from "@/lib/forms/validation-mapper";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 
 const WAREHOUSE_TYPES = [
   { value: "MAIN_YARD", label: "Main Centering Storage Yard" },
@@ -88,23 +89,31 @@ export default function WarehousesPage() {
     }));
   }, [staffUsers]);
 
-  const fetchData = React.useCallback(async () => {
+  const fetchData = React.useCallback(async (forceRefresh = false) => {
     try {
-      setLoading(true);
-      const [wRes, bRes, uRes] = await Promise.all([
-        fetch("/api/v1/warehouses"),
-        fetch("/api/v1/branches"),
-        fetch("/api/v1/users?limit=100&status=ACTIVE"),
-      ]);
+      if (forceRefresh) {
+        invalidateClientCache("/api/v1/warehouses");
+      }
       const [wData, bData, uData] = await Promise.all([
-        wRes.json(),
-        bRes.json(),
-        uRes.ok ? uRes.json() : Promise.resolve({ success: false, data: [] }),
+        fetchWithClientCache("/api/v1/warehouses", {
+          forceRefresh,
+          onBackgroundUpdate: (fresh) => setWarehouses(fresh),
+        }),
+        fetchWithClientCache("/api/v1/branches", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => setBranches(fresh),
+        }),
+        fetchWithClientCache("/api/v1/users?limit=100&status=ACTIVE", {
+          forceRefresh,
+          ttlMs: 120_000,
+          onBackgroundUpdate: (fresh) => Array.isArray(fresh) && setStaffUsers(fresh),
+        }).catch(() => []),
       ]);
 
-      if (wData.success) setWarehouses(wData.data);
-      if (bData.success) setBranches(bData.data);
-      if (uData.success && Array.isArray(uData.data)) setStaffUsers(uData.data);
+      if (wData) setWarehouses(wData);
+      if (bData) setBranches(bData);
+      if (Array.isArray(uData)) setStaffUsers(uData);
     } catch {
       toast.error("Failed to load warehouses");
     } finally {
