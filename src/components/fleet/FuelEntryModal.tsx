@@ -910,6 +910,8 @@ export function FuelEntryModal({
                   placeholder="e.g. 48250"
                   value={odometerReading}
                   vehicleId={vehicleId || undefined}
+                  previousOdometer={lastOdometerKm}
+                  allowLowerOdometer={allowOdometerReset}
                   onChange={(val) => setOdometerReading(val === "" ? "" : parseFloat(val))}
                   onScanSuccess={({ odometerKm, fileUrl }) => {
                     setOdometerReading(odometerKm);

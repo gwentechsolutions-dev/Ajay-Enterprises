@@ -8,6 +8,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { createDeliveryNoteSchema } from "@/lib/schemas/delivery-note";
 import { validationErrorResponse } from "@/lib/api-validation";
 import { createRentalAgreementFromOrder } from "@/lib/rentals/agreement-service";
+import { validateOdometerNotLessThanPrevious } from "@/lib/fleet/odometer-validation";
 
 export async function GET(req: NextRequest) {
   try {
@@ -118,6 +119,19 @@ export async function POST(req: NextRequest) {
     }
 
     const input = parsed.data;
+    if (input.startOdometer !== undefined && input.startOdometer !== null) {
+      const odoCheck = await validateOdometerNotLessThanPrevious({
+        newOdometer: Number(input.startOdometer),
+        vehicleNumber: input.vehicleNumber,
+        fieldLabel: "Start odometer",
+      });
+      if (!odoCheck.valid) {
+        return NextResponse.json(
+          { success: false, error: { code: "INVALID_ODOMETER", message: odoCheck.errorMessage } },
+          { status: 422 }
+        );
+      }
+    }
     const dnNumber = input.dnNumber || (await generateNextDocumentNumber("DN"));
 
     // Auto-link or auto-generate Rental Agreement for this delivery / order

@@ -1820,6 +1820,12 @@ export default function DeliveryNotesPage() {
                   value={dnForm.startOdometer}
                   onChange={(val) => setDnForm({ ...dnForm, startOdometer: val })}
                   vehicleId={fleetVehicles.find((v) => v.vehicleNumber === dnForm.vehicleNumber)?.id}
+                  previousOdometer={
+                    (() => {
+                      const v = fleetVehicles.find((x) => x.vehicleNumber === dnForm.vehicleNumber);
+                      return v?.currentOdometer != null ? Number(v.currentOdometer) : null;
+                    })()
+                  }
                   placeholder="Scan or enter start KM"
                   scanButtonLabel="Scan Odo"
                   onScanSuccess={(res) =>
@@ -3079,6 +3085,12 @@ export default function DeliveryNotesPage() {
                     value={dispatchStartOdo}
                     onChange={(val) => setDispatchStartOdo(val)}
                     vehicleId={fleetVehicles.find((v) => v.vehicleNumber === dispatchTarget.vehicleNumber)?.id}
+                    previousOdometer={
+                      (() => {
+                        const v = fleetVehicles.find((x) => x.vehicleNumber === dispatchTarget.vehicleNumber);
+                        return v?.currentOdometer != null ? Number(v.currentOdometer) : null;
+                      })()
+                    }
                     placeholder="Scan odometer photo or enter KM"
                     scanButtonLabel="Scan Odo"
                     onScanSuccess={(res) => {

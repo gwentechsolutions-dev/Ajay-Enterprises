@@ -7,6 +7,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { generateNextDocumentNumber } from "@/lib/document-series";
 import { startDeliveryTripSchema } from "@/lib/schemas/delivery-note";
 import { validationErrorResponse } from "@/lib/api-validation";
+import { validateOdometerNotLessThanPrevious } from "@/lib/fleet/odometer-validation";
 
 export async function POST(
   req: NextRequest,
@@ -59,6 +60,19 @@ export async function POST(
       return NextResponse.json(
         { success: false, error: { message: `Cannot start trip for Delivery Note ${dn.dnNumber} in ${dn.status} status.` } },
         { status: 400 }
+      );
+    }
+
+    const odoCheck = await validateOdometerNotLessThanPrevious({
+      newOdometer: startOdometer,
+      vehicleId: dn.tripDeliveryNotes?.[0]?.trip?.vehicleId,
+      vehicleNumber: dn.vehicleNumber,
+      fieldLabel: "Start odometer",
+    });
+    if (!odoCheck.valid) {
+      return NextResponse.json(
+        { success: false, error: { code: "INVALID_ODOMETER", message: odoCheck.errorMessage } },
+        { status: 422 }
       );
     }
 

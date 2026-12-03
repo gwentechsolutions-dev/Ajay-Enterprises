@@ -6,6 +6,7 @@ import { requirePermission } from "@/lib/permissions";
 import { logAuditEvent } from "@/lib/audit";
 import { completeVehicleTripSchema } from "@/lib/schemas/fleet";
 import { validationErrorResponse } from "@/lib/api-validation";
+import { validateOdometerNotLessThanPrevious } from "@/lib/fleet/odometer-validation";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -49,14 +50,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const startOdo = new Prisma.Decimal(trip.startOdometer);
     const endOdo = new Prisma.Decimal(input.endOdometer);
 
-    // Rule: Ending odometer cannot be lower than starting odometer
-    if (endOdo.lt(startOdo)) {
+    // Rule: Ending odometer cannot be lower than starting odometer or vehicle's previous odometer
+    const odoCheck = await validateOdometerNotLessThanPrevious({
+      newOdometer: Number(input.endOdometer),
+      vehicleId: trip.vehicleId,
+      minFloor: Number(trip.startOdometer),
+      fieldLabel: "Ending odometer",
+    });
+    if (!odoCheck.valid) {
       return NextResponse.json(
         {
           success: false,
           error: {
             code: "INVALID_ODOMETER",
-            message: `Ending odometer (${endOdo.toString()}) cannot be lower than start odometer (${startOdo.toString()}).`,
+            message: odoCheck.errorMessage,
           },
         },
         { status: 422 }

@@ -19,6 +19,8 @@ export interface OdometerInputWithScanProps {
   value: number | string;
   onChange: (value: string) => void;
   vehicleId?: string;
+  previousOdometer?: number | null;
+  allowLowerOdometer?: boolean;
   min?: number;
   max?: number;
   step?: number | string;
@@ -36,6 +38,8 @@ export function OdometerInputWithScan({
   value,
   onChange,
   vehicleId,
+  previousOdometer,
+  allowLowerOdometer = false,
   min = 0,
   max,
   step = "any",
@@ -149,6 +153,20 @@ export function OdometerInputWithScan({
     e.target.value = "";
   };
 
+  const numericVal = value !== "" && value !== null && value !== undefined ? Number(value) : null;
+  const isBelowPrevious =
+    !allowLowerOdometer &&
+    previousOdometer != null &&
+    previousOdometer > 0 &&
+    numericVal !== null &&
+    !Number.isNaN(numericVal) &&
+    numericVal < previousOdometer;
+
+  const effectiveMin =
+    !allowLowerOdometer && previousOdometer != null && previousOdometer > 0
+      ? Math.max(min, previousOdometer)
+      : min;
+
   return (
     <div className={cn("space-y-1.5", className)}>
       {/* Hidden inputs: rear camera capture on mobile + gallery/file picker */}
@@ -174,10 +192,11 @@ export function OdometerInputWithScan({
         <Input
           id={id}
           type="number"
-          min={min}
+          min={effectiveMin}
           max={max}
           step={step}
           value={value}
+          error={isBelowPrevious}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           required={required}
@@ -215,6 +234,17 @@ export function OdometerInputWithScan({
           <span className="sr-only">Attach odometer photo</span>
         </Button>
       </div>
+
+      {/* Below-Previous Odometer Error */}
+      {isBelowPrevious && (
+        <div className="flex items-start gap-1.5 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 text-[11px] font-medium text-red-700">
+          <AlertTriangle className="h-3.5 w-3.5 text-red-600 shrink-0 mt-0.5" />
+          <span>
+            Odometer ({numericVal?.toLocaleString("en-IN")} KM) cannot be less than previous reading (
+            {previousOdometer?.toLocaleString("en-IN")} KM).
+          </span>
+        </div>
+      )}
 
       {/* Scanning / Extracted / Error Feedback Strip */}
       {(isScanning || previewUrl || scanError) && (

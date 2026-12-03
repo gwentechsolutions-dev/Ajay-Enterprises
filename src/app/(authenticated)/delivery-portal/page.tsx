@@ -623,6 +623,14 @@ function DeliveryPortalContent({
       return toast.error("Please enter or scan a valid Start Odometer reading (KM).");
     }
 
+    const prevTripOdo =
+      activeTrip?.vehicle?.currentOdometer != null ? Number(activeTrip.vehicle.currentOdometer) : null;
+    if (prevTripOdo != null && prevTripOdo > 0 && numericOdo < prevTripOdo) {
+      return toast.error(
+        `Start odometer (${numericOdo.toLocaleString("en-IN")} KM) cannot be less than previous odometer (${prevTripOdo.toLocaleString("en-IN")} KM).`
+      );
+    }
+
     try {
       setSubmittingStartTrip(true);
       const res = await fetch(`/api/v1/delivery-notes/${startTripTargetDN.id}/start-trip`, {
@@ -3167,6 +3175,11 @@ function DeliveryPortalContent({
                 value={yardArrivalForm.yardOdometer}
                 min={0}
                 vehicleId={selectedYardMRN?.vehicleTrip?.vehicleId || selectedYardMRN?.vehicleTrip?.vehicle?.id}
+                previousOdometer={
+                  selectedYardMRN?.vehicleTrip?.startOdometer != null
+                    ? Number(selectedYardMRN.vehicleTrip.startOdometer)
+                    : null
+                }
                 onChange={(val) =>
                   setYardArrivalForm({
                     ...yardArrivalForm,
@@ -3318,13 +3331,25 @@ function DeliveryPortalContent({
             )}
 
             <div>
-              <Label className="text-xs font-semibold block mb-1.5" required>
-                Start Odometer Reading (KM) *
-              </Label>
+              <div className="flex items-center justify-between mb-1.5">
+                <Label className="text-xs font-semibold block" required>
+                  Start Odometer Reading (KM)
+                </Label>
+                {activeTrip?.vehicle?.currentOdometer != null && Number(activeTrip.vehicle.currentOdometer) > 0 && (
+                  <span className="text-[11px] font-mono text-slate-500">
+                    Prev: {Number(activeTrip.vehicle.currentOdometer).toLocaleString("en-IN")} KM
+                  </span>
+                )}
+              </div>
               <OdometerInputWithScan
                 value={startTripOdometer}
                 onChange={(val) => setStartTripOdometer(val)}
                 vehicleId={activeTrip?.vehicleId}
+                previousOdometer={
+                  activeTrip?.vehicle?.currentOdometer != null
+                    ? Number(activeTrip.vehicle.currentOdometer)
+                    : null
+                }
                 placeholder="e.g. 45860"
                 scanButtonLabel="Scan Odo"
                 required

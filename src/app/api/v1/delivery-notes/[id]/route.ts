@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { logAuditEvent } from "@/lib/audit";
+import { validateOdometerNotLessThanPrevious } from "@/lib/fleet/odometer-validation";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -82,6 +83,20 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       transportCharges,
       items,
     } = body;
+
+    if (startOdometer !== undefined && startOdometer !== null && startOdometer !== "") {
+      const odoCheck = await validateOdometerNotLessThanPrevious({
+        newOdometer: Number(startOdometer),
+        vehicleNumber: vehicleNumber !== undefined ? vehicleNumber : dn.vehicleNumber,
+        fieldLabel: "Start odometer",
+      });
+      if (!odoCheck.valid) {
+        return NextResponse.json(
+          { success: false, error: { code: "INVALID_ODOMETER", message: odoCheck.errorMessage } },
+          { status: 422 }
+        );
+      }
+    }
 
     const updated = await db.$transaction(async (tx) => {
       // If items are provided, replace them

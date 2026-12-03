@@ -7,6 +7,7 @@ import { logAuditEvent } from "@/lib/audit";
 import { postInventoryMovement } from "@/lib/inventory/ledger";
 import { sendWhatsAppNotification } from "@/lib/notifications/whatsapp";
 import { syncRentalBatchesFromDelivery } from "@/lib/rentals/tracking";
+import { validateOdometerNotLessThanPrevious } from "@/lib/fleet/odometer-validation";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -48,6 +49,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
           ? Number(dn.startOdometer)
           : null;
     const providedStartOdoPhoto = bodyData.startOdometerPhotoUrl ?? dn.startOdometerPhotoUrl ?? null;
+
+    if (providedStartOdo !== null && !Number.isNaN(providedStartOdo)) {
+      const odoCheck = await validateOdometerNotLessThanPrevious({
+        newOdometer: providedStartOdo,
+        vehicleNumber: dn.vehicleNumber,
+        fieldLabel: "Start odometer",
+      });
+      if (!odoCheck.valid) {
+        return NextResponse.json(
+          { success: false, error: { code: "INVALID_ODOMETER", message: odoCheck.errorMessage } },
+          { status: 422 }
+        );
+      }
+    }
 
     const actor = {
       id: session!.id,

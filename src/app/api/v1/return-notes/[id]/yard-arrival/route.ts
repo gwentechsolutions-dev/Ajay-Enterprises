@@ -6,6 +6,7 @@ import { requirePermission } from "@/lib/permissions";
 import { logAuditEvent } from "@/lib/audit";
 import { driverYardArrivalSchema } from "@/lib/schemas/material-return";
 import { validationErrorResponse } from "@/lib/api-validation";
+import { validateOdometerNotLessThanPrevious } from "@/lib/fleet/odometer-validation";
 
 export async function POST(
   req: NextRequest,
@@ -50,6 +51,21 @@ export async function POST(
     }
 
     const input = parsed.data;
+    if (input.yardOdometer !== undefined && input.yardOdometer !== null) {
+      const odoCheck = await validateOdometerNotLessThanPrevious({
+        newOdometer: Number(input.yardOdometer),
+        vehicleId: mrn.vehicleTrip?.vehicleId,
+        vehicleNumber: mrn.vehicleNumber,
+        minFloor: mrn.vehicleTrip?.startOdometer ? Number(mrn.vehicleTrip.startOdometer) : null,
+        fieldLabel: "Yard arrival odometer",
+      });
+      if (!odoCheck.valid) {
+        return NextResponse.json(
+          { success: false, error: { code: "INVALID_ODOMETER", message: odoCheck.errorMessage } },
+          { status: 422 }
+        );
+      }
+    }
     const yardTime = input.yardArrivedAt ? new Date(input.yardArrivedAt) : new Date();
     const actor = {
       id: session!.id,

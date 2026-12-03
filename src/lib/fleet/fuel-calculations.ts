@@ -110,7 +110,10 @@ export async function validateOdometerProgression(params: {
   const lastLogOdo = priorLogs.length > 0 ? Number(priorLogs[0].odometerReading) : null;
   const vehicleMasterOdo = vehicle ? Number(vehicle.currentOdometer) : null;
 
-  const previousOdometer = lastLogOdo ?? vehicleMasterOdo ?? null;
+  const prevCandidates = [lastLogOdo, vehicleMasterOdo].filter(
+    (v): v is number => v !== null && !Number.isNaN(v) && v > 0
+  );
+  const previousOdometer = prevCandidates.length > 0 ? Math.max(...prevCandidates) : null;
 
   if (previousOdometer !== null && previousOdometer > 0) {
     const diff = currentOdometer - previousOdometer;

@@ -8,6 +8,7 @@ import { postJournalEntry, getSystemAccount } from "@/lib/accounting/ledger";
 import { logAuditEvent } from "@/lib/audit";
 import { createVehicleMaintenanceSchema } from "@/lib/schemas/fleet";
 import { validationErrorResponse } from "@/lib/api-validation";
+import { validateOdometerNotLessThanPrevious } from "@/lib/fleet/odometer-validation";
 
 // ==============================================================================
 // INVENTRA: VEHICLE MAINTENANCE & WORKSHOP JOBS API
@@ -62,6 +63,20 @@ export async function POST(req: NextRequest) {
     const totalCost = parts.plus(labour).plus(tax);
     const currentOdo = new Prisma.Decimal(input.odometerReading);
     const serviceDate = input.serviceDate ? new Date(input.serviceDate) : new Date();
+
+    if (input.odometerReading !== undefined && input.odometerReading !== null) {
+      const odoCheck = await validateOdometerNotLessThanPrevious({
+        newOdometer: Number(input.odometerReading),
+        vehicleId: input.vehicleId,
+        fieldLabel: "Service odometer",
+      });
+      if (!odoCheck.valid) {
+        return NextResponse.json(
+          { success: false, error: { code: "INVALID_ODOMETER", message: odoCheck.errorMessage } },
+          { status: 422 }
+        );
+      }
+    }
 
     const recordNumber = await generateNextDocumentNumber("VMR");
 

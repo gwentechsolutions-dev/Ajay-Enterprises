@@ -7,6 +7,7 @@ import { generateNextDocumentNumber } from "@/lib/document-series";
 import { logAuditEvent } from "@/lib/audit";
 import { createVehicleTripSchema } from "@/lib/schemas/fleet";
 import { validateVehicleTripAssignment } from "@/lib/fleet/service";
+import { validateOdometerNotLessThanPrevious } from "@/lib/fleet/odometer-validation";
 import { validationErrorResponse } from "@/lib/api-validation";
 
 export async function GET(req: NextRequest) {
@@ -113,6 +114,18 @@ export async function POST(req: NextRequest) {
     }
 
     const input = parsed.data;
+
+    const odoCheck = await validateOdometerNotLessThanPrevious({
+      newOdometer: Number(input.startOdometer),
+      vehicleId: input.vehicleId,
+      fieldLabel: "Start odometer",
+    });
+    if (!odoCheck.valid) {
+      return NextResponse.json(
+        { success: false, error: { code: "INVALID_ODOMETER", message: odoCheck.errorMessage } },
+        { status: 422 }
+      );
+    }
 
     // Concurrency check: Ensure vehicle is not already IN_TRANSIT
     await validateVehicleTripAssignment(input.vehicleId);

@@ -6,6 +6,7 @@ import { requirePermission } from "@/lib/permissions";
 import { logAuditEvent } from "@/lib/audit";
 import { driverConfirmPickupSchema, completeMrnPickupSchema } from "@/lib/schemas/material-return";
 import { validationErrorResponse } from "@/lib/api-validation";
+import { validateOdometerNotLessThanPrevious } from "@/lib/fleet/odometer-validation";
 
 export async function POST(
   req: NextRequest,
@@ -74,6 +75,22 @@ export async function POST(
 
     const pickupTime = validatedData.pickupCompletedAt ? new Date(validatedData.pickupCompletedAt) : new Date();
     const primaryPhoto = validatedData.photoUrl;
+
+    if (validatedData.pickupOdometer !== undefined && validatedData.pickupOdometer !== null) {
+      const odoCheck = await validateOdometerNotLessThanPrevious({
+        newOdometer: Number(validatedData.pickupOdometer),
+        vehicleId: mrn.vehicleTrip?.vehicleId,
+        vehicleNumber: mrn.vehicleNumber,
+        minFloor: mrn.vehicleTrip?.startOdometer ? Number(mrn.vehicleTrip.startOdometer) : null,
+        fieldLabel: "Pickup odometer",
+      });
+      if (!odoCheck.valid) {
+        return NextResponse.json(
+          { success: false, error: { code: "INVALID_ODOMETER", message: odoCheck.errorMessage } },
+          { status: 422 }
+        );
+      }
+    }
 
     const updated = await db.$transaction(async (tx) => {
       // 1. Create Evidence record with photo & GPS

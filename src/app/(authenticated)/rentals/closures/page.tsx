@@ -17,6 +17,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
+import { SearchableCombobox } from "@/components/ui/searchable-combobox";
+import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 
 export default function SiteClosuresPage() {
   const [sites, setSites] = React.useState<any[]>([]);
@@ -50,20 +52,42 @@ export default function SiteClosuresPage() {
     }
   }, []);
 
+  const fetchActiveSites = React.useCallback(async (forceRefresh = false) => {
+    try {
+      if (forceRefresh) {
+        invalidateClientCache("/api/v1/customers");
+      }
+      const customersData = await fetchWithClientCache("/api/v1/customers", {
+        forceRefresh,
+        ttlMs: 60_000,
+        onBackgroundUpdate: (fresh) => {
+          if (Array.isArray(fresh)) {
+            const active = fresh.flatMap((c: any) =>
+              (c.sites || [])
+                .filter((s: any) => s.status === "ACTIVE")
+                .map((s: any) => ({ ...s, customerName: c.name, customerCode: c.customerCode }))
+            );
+            setSites(active);
+          }
+        },
+      });
+      if (Array.isArray(customersData)) {
+        const active = customersData.flatMap((c: any) =>
+          (c.sites || [])
+            .filter((s: any) => s.status === "ACTIVE")
+            .map((s: any) => ({ ...s, customerName: c.name, customerCode: c.customerCode }))
+        );
+        setSites(active);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
   React.useEffect(() => {
     fetchSettlements();
-
-    fetch("/api/v1/customers/sites")
-      .then((r) => r.json())
-      .then((j) => {
-        if (j.success) {
-          // Only show ACTIVE sites in closure dropdown
-          const active = (j.data || []).filter((s: any) => s.status === "ACTIVE");
-          setSites(active);
-        }
-      })
-      .catch(() => {});
-  }, [fetchSettlements]);
+    fetchActiveSites();
+  }, [fetchSettlements, fetchActiveSites]);
 
   const handleRunAudit = async () => {
     if (!selectedSiteId) return;
@@ -136,6 +160,7 @@ export default function SiteClosuresPage() {
       setAuditResult(null);
       setSelectedSiteId("");
       fetchSettlements();
+      fetchActiveSites(true);
     } catch (err: any) {
       toast.error(err.message || "Closure execution error");
     } finally {
@@ -188,21 +213,24 @@ export default function SiteClosuresPage() {
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3">
-          <select
-            value={selectedSiteId}
-            onChange={(e) => {
-              setSelectedSiteId(e.target.value);
-              setAuditResult(null);
-            }}
-            className="flex-1 h-10 rounded-lg border border-slate-300 bg-white px-3 text-xs"
-          >
-            <option value="">-- Choose Active Site to Close --</option>
-            {sites.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.siteName} ({s.siteCode})
-              </option>
-            ))}
-          </select>
+          <div className="flex-1">
+            <SearchableCombobox
+              options={sites.map((s) => ({
+                value: s.id,
+                label: s.siteName,
+                sublabel: [s.customerName, s.city].filter(Boolean).join(" • "),
+                badge: s.siteCode,
+              }))}
+              value={selectedSiteId}
+              onChange={(val) => {
+                setSelectedSiteId(val);
+                setAuditResult(null);
+              }}
+              placeholder="-- Choose Active Site to Close --"
+              searchPlaceholder="Search active site or customer..."
+              emptyText="No active construction sites found."
+            />
+          </div>
           <Button
             type="button"
             onClick={handleRunAudit}

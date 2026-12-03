@@ -419,6 +419,12 @@ export default function FleetTripsPage() {
                     required
                     value={createForm.startOdometer}
                     vehicleId={createForm.vehicleId || undefined}
+                    previousOdometer={
+                      (() => {
+                        const v = vehicles.find((x) => x.id === createForm.vehicleId);
+                        return v?.currentOdometer != null ? Number(v.currentOdometer) : null;
+                      })()
+                    }
                     onChange={(val) =>
                       setCreateForm({ ...createForm, startOdometer: val === "" ? 0 : Number(val) })
                     }
@@ -495,6 +501,7 @@ export default function FleetTripsPage() {
                 <OdometerInputWithScan
                   required
                   min={Number(selectedTrip.startOdometer)}
+                  previousOdometer={Number(selectedTrip.startOdometer)}
                   value={completeForm.endOdometer}
                   vehicleId={selectedTrip.vehicleId || selectedTrip.vehicle?.id || undefined}
                   onChange={(val) =>
