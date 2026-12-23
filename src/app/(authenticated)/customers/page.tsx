@@ -15,6 +15,7 @@ import {
   CreditCard,
   CheckCircle2,
   Loader2,
+  FileSpreadsheet,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -36,6 +37,7 @@ import { FormFieldError } from "@/components/ui/form-field-error";
 import { FormErrorSummary } from "@/components/ui/form-error-summary";
 import { useFormValidation } from "@/lib/forms";
 import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
+import { BulkCustomerImportModal } from "@/components/customers/bulk-customer-import-modal";
 import { toast } from "sonner";
 
 export default function CustomersPage() {
@@ -45,6 +47,7 @@ export default function CustomersPage() {
   const [gstFilter, setGstFilter] = React.useState("ALL");
   const [typeFilter, setTypeFilter] = React.useState("ALL");
   const [isModalOpen, setIsModalOpen] = React.useState(false);
+  const [isImportModalOpen, setIsImportModalOpen] = React.useState(false);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
   const modalContainerRef = React.useRef<HTMLDivElement>(null);
 
@@ -190,12 +193,22 @@ export default function CustomersPage() {
           </p>
         </div>
 
-        <Button
-          onClick={handleOpenCreateModal}
-          className="bg-[#0B1E36] hover:bg-[#071424] text-white text-xs font-semibold shadow-sm"
-        >
-          <Plus className="h-3.5 w-3.5 mr-1.5" /> New Customer Account
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setIsImportModalOpen(true)}
+            className="text-xs font-semibold border-slate-300"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5 mr-1.5 text-[#F26522]" /> Bulk Import (Excel / PDF)
+          </Button>
+          <Button
+            onClick={handleOpenCreateModal}
+            className="bg-[#0B1E36] hover:bg-[#071424] text-white text-xs font-semibold shadow-sm"
+          >
+            <Plus className="h-3.5 w-3.5 mr-1.5" /> New Customer Account
+          </Button>
+        </div>
       </div>
 
       {/* Metrics Row */}
@@ -695,6 +708,15 @@ export default function CustomersPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      <BulkCustomerImportModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        onSuccess={() => {
+          invalidateClientCache("/api/v1/customers");
+          fetchCustomers(true);
+        }}
+      />
     </div>
   );
 }
