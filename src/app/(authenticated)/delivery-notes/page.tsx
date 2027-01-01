@@ -1,4 +1,6 @@
 "use client";
+import { checkStock, stockKey } from "@/lib/inventory/check-stock";
+import { useYardStock, StockNotice } from "@/lib/inventory/use-yard-stock";
 
 import * as React from "react";
 import Link from "next/link";
@@ -109,8 +111,7 @@ export default function DeliveryNotesPage() {
   const [dispatchStartOdoPhoto, setDispatchStartOdoPhoto] = React.useState("");
   const [stockBalances, setStockBalances] = React.useState<any[]>([]);
   const [loadingBalances, setLoadingBalances] = React.useState(false);
-  const [yardStocks, setYardStocks] = React.useState<Record<string, number>>({});
-  const [checkingYardStocks, setCheckingYardStocks] = React.useState(false);
+  const balanceRequest = React.useRef(0);
 
   // New DN Form State
   const [dnForm, setDnForm] = React.useState({
@@ -235,43 +236,8 @@ export default function DeliveryNotesPage() {
     }
   }, [canCreateDeliveryNote]);
 
-  // Fetch stock balances for selected source yard in Create/Edit form
-  React.useEffect(() => {
-    if (!canCreateDeliveryNote || !dnForm.sourceWarehouseId) {
-      setCheckingYardStocks(false);
-      return;
-    }
-    let isMounted = true;
-    setCheckingYardStocks(true);
-    fetchWithClientCache(`/api/v1/inventory/stock-balances?warehouseId=${dnForm.sourceWarehouseId}&locationType=WAREHOUSE`, {
-      ttlMs: 30_000,
-      onBackgroundUpdate: (fresh) => {
-        if (!isMounted || !Array.isArray(fresh)) return;
-        const map: Record<string, number> = {};
-        for (const b of fresh) {
-          map[b.materialVariantId] = (map[b.materialVariantId] || 0) + Number(b.availableQty);
-        }
-        setYardStocks(map);
-        setCheckingYardStocks(false);
-      },
-    })
-      .then((data) => {
-        if (!isMounted || !Array.isArray(data)) return;
-        const map: Record<string, number> = {};
-        for (const b of data) {
-          map[b.materialVariantId] = (map[b.materialVariantId] || 0) + Number(b.availableQty);
-        }
-        setYardStocks(map);
-      })
-      .catch(() => { })
-      .finally(() => {
-        if (isMounted) setCheckingYardStocks(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, [dnForm.sourceWarehouseId, canCreateDeliveryNote]);
+  const yard = useYardStock(isCreateModalOpen, dnForm.sourceWarehouseId, dnForm.items);
+  const { stocks: yardStocks, pending: checkingYardStocks } = yard;
 
   React.useEffect(() => {
     loadData();
@@ -397,6 +363,7 @@ export default function DeliveryNotesPage() {
 
   const handleCreateDN = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || yard.problem) return toast.error(yard.problem || "Already saving");
     if (!dnForm.customerId) return toast.error("Please select a customer");
     if (!dnForm.customerSiteId) return toast.error("Please select a construction site");
     if (!dnForm.sourceWarehouseId) return toast.error("Please select dispatch yard");
@@ -428,6 +395,7 @@ export default function DeliveryNotesPage() {
       });
 
       const data = await res.json();
+      if (res.status === 409) yard.retry();
       if (!res.ok) throw new Error(data.error?.message || `Failed to ${editingDnId ? "update" : "create"} Delivery Note`);
 
       toast.success(`Delivery Note ${data.data.dnNumber} ${editingDnId ? "updated" : "created"}!`);
@@ -565,22 +533,26 @@ export default function DeliveryNotesPage() {
       dn.startOdometer !== null && dn.startOdometer !== undefined ? String(Number(dn.startOdometer)) : ""
     );
     setDispatchStartOdoPhoto(dn.startOdometerPhotoUrl || "");
+    const request = ++balanceRequest.current;
+    setStockBalances([]);
     setIsDispatchModalOpen(true);
     try {
       setLoadingBalances(true);
-      const res = await fetch("/api/v1/inventory/stock-balances?locationType=WAREHOUSE");
+      const res = await fetch("/api/v1/inventory/stock-balances?compact=1", { cache: "no-store", signal: AbortSignal.timeout(12000) });
       const data = await res.json();
-      if (data.success && Array.isArray(data.data)) {
-        setStockBalances(data.data);
-      }
+      if (request !== balanceRequest.current) return;
+      if (!res.ok || !data.success || !Array.isArray(data.data)) throw Error();
+      setStockBalances(data.data);
     } catch {
-      // non-blocking
+      if (request === balanceRequest.current) toast.error("Could not verify stock. Reopen dispatch to retry.");
     } finally {
-      setLoadingBalances(false);
+      if (request === balanceRequest.current) setLoadingBalances(false);
     }
   };
 
+  const dispatchProblem = (id: string) => checkStock(dispatchTarget?.items ?? [], stockBalances.filter(b => b.warehouseId === id));
   const handleConfirmDispatch = async () => {
+    if (dispatching || loadingBalances || dispatchProblem(dispatchYardId)) return;
     if (!dispatchTarget) return;
 
     try {
@@ -1969,12 +1941,12 @@ export default function DeliveryNotesPage() {
                       </Label>
                       <SearchableCombobox
                         options={availableSizes.map((v) => {
-                          const stock = yardStocks[v.id];
-                          const isLoaded = stock !== undefined;
+                          const stock = yardStocks[stockKey({ materialVariantId: v.id, ownershipType: item.ownershipType })] ?? 0;
+                          const isLoaded = Boolean(dnForm.sourceWarehouseId);
                           return {
                             value: v.id,
                             label: `${v.size || "Standard"} (${v.materialCode})`,
-                            badge: checkingYardStocks || !isLoaded
+                            badge: yard.error || !isLoaded ? "Unchecked" : checkingYardStocks
                               ? "Checking stock..."
                               : stock > 0
                               ? `${stock} in yard`
@@ -2085,7 +2057,7 @@ export default function DeliveryNotesPage() {
 
                     {item.materialVariantId && (
                       <div className="col-span-12 flex items-center justify-between text-[11px] pt-1.5 px-2 bg-slate-50 rounded border border-slate-100 mt-1">
-                        {checkingYardStocks || yardStocks[item.materialVariantId] === undefined ? (
+                        {yard.error || !dnForm.sourceWarehouseId ? <span>Stock unverified</span> : checkingYardStocks ? (
                           <span className="inline-flex items-center gap-1.5 text-amber-700 font-medium py-0.5">
                             <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F26522]" />
                             Checking yard stock...
@@ -2094,11 +2066,11 @@ export default function DeliveryNotesPage() {
                           <>
                             <span className="text-slate-500">
                               Available in selected yard:{" "}
-                              <strong className={(yardStocks[item.materialVariantId] ?? 0) >= item.dispatchedQty ? "text-emerald-700 font-mono" : "text-red-600 font-mono"}>
-                                {yardStocks[item.materialVariantId] ?? 0} {variants.find((v) => v.id === item.materialVariantId)?.uom || "Nos."}
+                              <strong className={(yardStocks[stockKey(item)] ?? 0) >= item.dispatchedQty ? "text-emerald-700 font-mono" : "text-red-600 font-mono"}>
+                                {yardStocks[stockKey(item)] ?? 0} {variants.find((v) => v.id === item.materialVariantId)?.uom || "Nos."}
                               </strong>
                             </span>
-                            {(yardStocks[item.materialVariantId] ?? 0) < item.dispatchedQty && (
+                            {(yardStocks[stockKey(item)] ?? 0) < item.dispatchedQty && (
                               <span className="text-amber-700 font-medium">
                                 ⚠️ Insufficient stock in this yard for requested quantity ({item.dispatchedQty})
                               </span>
@@ -2112,7 +2084,7 @@ export default function DeliveryNotesPage() {
               })}
             </div>
             </fieldset>
-
+            <StockNotice check={yard} />
             <DialogFooter>
               <Button
                 type="button"
@@ -2124,7 +2096,7 @@ export default function DeliveryNotesPage() {
               </Button>
               <Button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || Boolean(yard.problem)}
                 isLoading={submitting}
                 loadingText={editingDnId ? "Saving Changes..." : "Saving Delivery Note..."}
                 className="bg-[#0B1E36] text-white"
@@ -2955,7 +2927,7 @@ export default function DeliveryNotesPage() {
               };
             });
 
-            const allSufficient = itemStatuses.every((s: any) => s.isSufficient);
+            const allSufficient = !dispatchProblem(dispatchYardId);
 
             return (
               <div className="space-y-3 pt-2 text-xs">
@@ -2993,15 +2965,7 @@ export default function DeliveryNotesPage() {
                   </Label>
                   <SearchableCombobox
                     options={warehouses.map((w) => {
-                      const yardSufficient = dispatchTarget.items.every((it: any) => {
-                        const rec = stockBalances.find(
-                          (b) =>
-                            b.warehouseId === w.id &&
-                            b.materialVariantId === (it.materialVariantId || it.materialVariant?.id) &&
-                            b.ownershipType === (it.ownershipType || "OWNED")
-                        );
-                        return (rec ? Number(rec.availableQty) : 0) >= Number(it.quantity);
-                      });
+                      const yardSufficient = !dispatchProblem(w.id);
                       return {
                         value: w.id,
                         label: `${w.name} ${yardSufficient ? "✓ Stock Available" : "✗ Stock Insufficient"}`,
@@ -3132,6 +3096,7 @@ export default function DeliveryNotesPage() {
                   >
                     Cancel
                   </Button>
+                  {!loadingBalances && !allSufficient && <p role="alert">{dispatchProblem(dispatchYardId)}</p>}
                   <Button
                     type="button"
                     onClick={handleConfirmDispatch}

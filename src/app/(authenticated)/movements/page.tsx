@@ -1,4 +1,5 @@
 "use client";
+import { useYardStock, StockNotice } from "@/lib/inventory/use-yard-stock";
 
 import * as React from "react";
 import {
@@ -74,6 +75,11 @@ export default function MovementsPage() {
     notes: "",
   });
 
+  const [posting, setPosting] = React.useState(false);
+  const fromSite = movementForm.sourceLocationType === "CUSTOMER_SITE";
+  const sourceStock = useYardStock(isMovementModalOpen,
+    fromSite ? movementForm.sourceSiteId : movementForm.sourceWarehouseId, [movementForm], fromSite);
+
   const [openingForm, setOpeningForm] = React.useState({
     warehouseId: "",
     materialVariantId: "",
@@ -132,6 +138,8 @@ export default function MovementsPage() {
   // Handle Post Movement
   const handlePostMovement = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (posting || sourceStock.problem) return;
+    setPosting(true);
     try {
       const res = await fetch("/api/v1/inventory/movements", {
         method: "POST",
@@ -168,6 +176,8 @@ export default function MovementsPage() {
       await fetchData(true);
     } catch (err: any) {
       toast.error(err.message);
+    } finally {
+      setPosting(false);
     }
   };
 
@@ -711,7 +721,8 @@ export default function MovementsPage() {
               <Button type="button" variant="outline" onClick={() => setIsMovementModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" className="bg-[#0B1E36] hover:bg-[#071424] text-white">
+              <StockNotice check={sourceStock} />
+              <Button type="submit" disabled={posting || Boolean(sourceStock.problem)} isLoading={posting} className="bg-[#0B1E36] hover:bg-[#071424] text-white">
                 Post Movement Entry
               </Button>
             </DialogFooter>

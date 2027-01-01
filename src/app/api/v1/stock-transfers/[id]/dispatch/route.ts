@@ -1,3 +1,4 @@
+import { requireStock, StockError } from "@/lib/inventory/require-stock";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -47,24 +48,7 @@ export async function POST(
 
     const updatedSTN = await db.$transaction(
       async (tx) => {
-        // 1. Stock availability validation for each line item at source warehouse
-        for (const item of stn.items) {
-          const requiredQty = Number(item.dispatchedQty);
-          const stockBalance = await tx.stockBalance.findFirst({
-            where: {
-              materialVariantId: item.materialVariantId,
-              ownershipType: item.ownershipType,
-              warehouseId: stn.sourceWarehouseId,
-            },
-          });
-
-          const available = stockBalance ? Number(stockBalance.availableQty) : 0;
-          if (available < requiredQty) {
-            throw new Error(
-              `Insufficient stock for ${item.materialVariant.name} (${item.materialVariant.materialCode}) in pool ${item.ownershipType} at ${stn.sourceWarehouse.name}. Required: ${requiredQty}, Available: ${available}`
-            );
-          }
-        }
+        await requireStock(tx, { warehouseId: stn.sourceWarehouseId }, stn.items);
 
         // 2. Post inventory movements deducting source warehouse
         for (const item of stn.items) {
@@ -128,7 +112,7 @@ export async function POST(
 
     return NextResponse.json({ success: true, data: updatedSTN });
   } catch (error: any) {
-    const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 400;
+    const status = error instanceof StockError ? 409 : error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 400;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }

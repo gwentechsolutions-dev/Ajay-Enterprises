@@ -1,3 +1,4 @@
+import { requireStock, StockError } from "@/lib/inventory/require-stock";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { generateNextDocumentNumber } from "@/lib/document-series";
@@ -447,6 +448,13 @@ export async function createDirectTransfer(
   // 5. Atomic multi-document creation
   const transfer = await db.$transaction(
     async (tx) => {
+      try {
+        await requireStock(tx, { siteId: input.sourceCustomerSiteId },
+          input.items.map(item => ({ ...item, quantity: item.quantityDispatched })));
+      } catch (error) {
+        if (error instanceof StockError) throw new DirectTransferError(error.message, "INSUFFICIENT_STOCK", 409);
+        throw error;
+      }
       // Generate document numbers
       const transferNumber =
         input.transferNumber || (await generateNextDocumentNumber("DSTN", undefined, tx));

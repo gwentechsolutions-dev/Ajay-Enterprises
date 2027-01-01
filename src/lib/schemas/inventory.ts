@@ -55,6 +55,20 @@ export const createMovementSchema = z.object({
   unitCost: z.coerce.number().min(0).optional().nullable(),
   replacementValue: z.coerce.number().min(0).optional().nullable(),
   notes: z.string().optional().nullable(),
+}).superRefine((movement, ctx) => {
+  const source = movement.sourceLocationType;
+  const kind = movement.movementType;
+  const fromSite = ["SITE_TO_SITE_TRANSFER", "CUSTOMER_RETURN"].includes(kind);
+  const fromYard = ["DELIVERY_TO_CUSTOMER", "INTERNAL_TRANSFER"].includes(kind);
+  const outbound = ["DAMAGE", "MISSING", "MAINTENANCE_OUT", "SCRAP"].includes(kind);
+  if ((fromSite && source !== "CUSTOMER_SITE") || (fromYard && source !== "WAREHOUSE") ||
+      (outbound && source !== "WAREHOUSE" && source !== "CUSTOMER_SITE")) {
+    ctx.addIssue({ code: "custom", path: ["sourceLocationType"], message: "Select a valid stock source." });
+  }
+  if (source === "WAREHOUSE" && !movement.sourceWarehouseId)
+    ctx.addIssue({ code: "custom", path: ["sourceWarehouseId"], message: "Select a source warehouse." });
+  if (source === "CUSTOMER_SITE" && !movement.sourceSiteId)
+    ctx.addIssue({ code: "custom", path: ["sourceSiteId"], message: "Select a source site." });
 });
 
 export type CreateMovementInput = z.infer<typeof createMovementSchema>;

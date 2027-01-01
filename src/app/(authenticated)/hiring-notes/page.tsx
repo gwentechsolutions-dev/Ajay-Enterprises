@@ -1,4 +1,5 @@
 "use client";
+import { useYardStock, StockNotice } from "@/lib/inventory/use-yard-stock";
 
 import * as React from "react";
 import {
@@ -111,6 +112,9 @@ export default function HiringNotesPage() {
     loadData();
   }, [loadData]);
 
+  const hiredStock = useYardStock(isHRNModalOpen, hrnForm.sourceWarehouseId,
+    hrnForm.items.map(item => ({ ...item, ownershipType: "HIRED_IN" })));
+
   const handleCreateHDN = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!hdnForm.supplierId) return toast.error("Select supplier");
@@ -139,6 +143,7 @@ export default function HiringNotesPage() {
 
   const handleCreateHRN = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || hiredStock.problem) return toast.error(hiredStock.problem || "Already saving");
     if (!hrnForm.supplierId) return toast.error("Select supplier");
     if (!hrnForm.sourceWarehouseId) return toast.error("Select source yard");
 
@@ -540,7 +545,8 @@ export default function HiringNotesPage() {
               <Button type="button" variant="outline" onClick={() => setIsHRNModalOpen(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={submitting} className="bg-sky-600 hover:bg-sky-700 text-white">
+              <StockNotice check={hiredStock} />
+              <Button type="submit" disabled={submitting || Boolean(hiredStock.problem)} className="bg-sky-600 hover:bg-sky-700 text-white">
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
                 Post HRN & Deduct Stock
               </Button>

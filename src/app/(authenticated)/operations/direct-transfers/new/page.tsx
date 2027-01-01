@@ -121,17 +121,20 @@ export default function NewDirectTransferPage() {
 
   // Fetch available held stock whenever source site changes
   React.useEffect(() => {
+    let active = true;
+    setAvailableStock([]);
+    setSelectedItems({});
     if (!sourceSiteId) {
-      setAvailableStock([]);
-      setSelectedItems({});
+      setLoadingStock(false);
       return;
     }
 
     async function loadStock() {
       try {
         setLoadingStock(true);
-        const res = await fetch(`/api/v1/direct-transfers/available-stock?customerSiteId=${sourceSiteId}`);
+        const res = await fetch(`/api/v1/direct-transfers/available-stock?customerSiteId=${sourceSiteId}`, { cache: "no-store" });
         const json = await res.json();
+        if (!active) return;
         if (json.success && json.data) {
           const summaries = json.data.summaries || [];
           setAvailableStock(summaries);
@@ -157,13 +160,14 @@ export default function NewDirectTransferPage() {
           toast.error(json.error?.message || "Failed to load site held equipment");
         }
       } catch {
-        toast.error("Failed to fetch site stock");
+        if (active) toast.error("Failed to fetch site stock");
       } finally {
-        setLoadingStock(false);
+        if (active) setLoadingStock(false);
       }
     }
 
     loadStock();
+    return () => { active = false; };
   }, [sourceSiteId]);
 
   // Check destination rental agreement
@@ -220,7 +224,9 @@ export default function NewDirectTransferPage() {
   );
 
   // Step Navigation Validators
+  const stockBlocked = !sourceSiteId || loadingStock || !availableStock.length;
   const handleNextStep = () => {
+    if (stockBlocked) return;
     if (currentStep === 1) {
       if (!sourceCustomerId || !sourceSiteId) {
         toast.error("Please select both source customer and construction site");
@@ -269,6 +275,7 @@ export default function NewDirectTransferPage() {
   };
 
   const handleSubmit = async () => {
+    if (stockBlocked || submitting) return;
     try {
       setSubmitting(true);
 
@@ -1122,6 +1129,7 @@ export default function NewDirectTransferPage() {
           {currentStep < 4 ? (
             <Button
               type="button"
+              disabled={stockBlocked}
               onClick={handleNextStep}
               className="bg-[#0B1E36] hover:bg-[#1E293B] text-white text-xs font-semibold px-4"
             >
@@ -1130,7 +1138,7 @@ export default function NewDirectTransferPage() {
           ) : (
             <Button
               type="button"
-              disabled={submitting}
+              disabled={submitting || stockBlocked}
               onClick={handleSubmit}
               className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-5 shadow-sm"
             >

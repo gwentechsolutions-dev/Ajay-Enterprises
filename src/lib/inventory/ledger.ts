@@ -22,8 +22,8 @@ export async function postInventoryMovement(
   externalTx?: Prisma.TransactionClient
 ): Promise<PostMovementResult> {
   const qty = new Prisma.Decimal(input.quantity);
-  if (qty.lte(0)) {
-    throw new Error("Movement quantity must be greater than zero.");
+  if (!qty.isFinite() || qty.lte(0) || qty.decimalPlaces() > 3) {
+    throw new Error("Movement quantity must be positive with up to three decimal places.");
   }
 
   const runner = async (tx: Prisma.TransactionClient) => {
@@ -385,16 +385,22 @@ export async function adjustWarehouseBalance(
   });
 
   if (existing) {
-    await tx.stockBalance.update({
-      where: { id: existing.id },
+    const changed = await tx.stockBalance.updateMany({
+      where: {
+        id: existing.id,
+        ...(availDelta.lt(0) && { availableQty: { gte: availDelta.negated() } }),
+        ...(damDelta.lt(0) && { damagedQty: { gte: damDelta.negated() } }),
+      },
       data: {
-        availableQty: existing.availableQty.plus(availDelta),
-        damagedQty: existing.damagedQty.plus(damDelta),
-        totalQty: existing.totalQty.plus(totalDelta),
+        availableQty: { increment: availDelta },
+        damagedQty: { increment: damDelta },
+        totalQty: { increment: totalDelta },
         lastMovementAt: new Date(),
       },
     });
+    if (!changed.count) throw new Error("Insufficient stock in source warehouse. Recheck stock.");
   } else {
+    if (availDelta.lt(0) || damDelta.lt(0)) throw new Error("Insufficient stock in source warehouse.");
     await tx.stockBalance.create({
       data: {
         warehouseId,
@@ -402,9 +408,9 @@ export async function adjustWarehouseBalance(
         materialVariantId,
         ownershipType,
         locationType: "WAREHOUSE",
-        availableQty: availDelta.lt(0) ? new Prisma.Decimal(0) : availDelta,
-        damagedQty: damDelta.lt(0) ? new Prisma.Decimal(0) : damDelta,
-        totalQty: totalDelta.lt(0) ? new Prisma.Decimal(0) : totalDelta,
+        availableQty: availDelta,
+        damagedQty: damDelta,
+        totalQty: totalDelta,
         lastMovementAt: new Date(),
       },
     });
@@ -433,15 +439,20 @@ export async function adjustSiteBalance(
   });
 
   if (existing) {
-    await tx.stockBalance.update({
-      where: { id: existing.id },
+    const changed = await tx.stockBalance.updateMany({
+      where: {
+        id: existing.id,
+        ...(availableDelta.lt(0) && { availableQty: { gte: availableDelta.negated() } }),
+      },
       data: {
-        availableQty: existing.availableQty.plus(availableDelta),
-        totalQty: existing.totalQty.plus(availableDelta),
+        availableQty: { increment: availableDelta },
+        totalQty: { increment: availableDelta },
         lastMovementAt: new Date(),
       },
     });
+    if (!changed.count) throw new Error("Insufficient stock at source site. Recheck stock.");
   } else {
+    if (availableDelta.lt(0)) throw new Error("Insufficient stock at source site.");
     await tx.stockBalance.create({
       data: {
         warehouseId: null,
@@ -449,8 +460,8 @@ export async function adjustSiteBalance(
         materialVariantId,
         ownershipType,
         locationType: "CUSTOMER_SITE",
-        availableQty: availableDelta.lt(0) ? new Prisma.Decimal(0) : availableDelta,
-        totalQty: availableDelta.lt(0) ? new Prisma.Decimal(0) : availableDelta,
+        availableQty: availableDelta,
+        totalQty: availableDelta,
         lastMovementAt: new Date(),
       },
     });

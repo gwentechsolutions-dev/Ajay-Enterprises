@@ -1,3 +1,4 @@
+import { requireStock, StockError } from "@/lib/inventory/require-stock";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -30,7 +31,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ success: true, data: returns });
   } catch (error: any) {
-    const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error instanceof StockError ? 409 : error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }
@@ -56,6 +57,8 @@ export async function POST(req: NextRequest) {
 
     const result = await db.$transaction(
       async (tx) => {
+      await requireStock(tx, { warehouseId: input.warehouseId },
+        input.items.map(item => ({ ...item, ownershipType: "OWNED" })));
         const prNumber = input.prNumber || (await generateNextDocumentNumber("PR", undefined, tx));
 
       // 1. Create Purchase Return Header
@@ -77,24 +80,6 @@ export async function POST(req: NextRequest) {
       // 2. Validate and deduct stock for each return item
       for (const item of input.items) {
         const qty = new Prisma.Decimal(item.quantity);
-
-        // Check source warehouse available stock
-        const sourceBalance = await tx.stockBalance.findFirst({
-          where: {
-            warehouseId: input.warehouseId,
-            siteId: null,
-            materialVariantId: item.materialVariantId,
-            ownershipType: "OWNED",
-            locationType: "WAREHOUSE",
-          },
-        });
-
-        const available = sourceBalance?.availableQty || new Prisma.Decimal(0);
-        if (available.lt(qty)) {
-          throw new Error(
-            `Insufficient available stock for return at warehouse. Available: ${available.toString()}, Requested return: ${qty.toString()}`
-          );
-        }
 
         // Create Item
         await tx.purchaseReturnItem.create({
@@ -151,7 +136,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, data: result, message: `Purchase Return ${result.prNumber} posted.` }, { status: 201 });
   } catch (error: any) {
-    const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error instanceof StockError ? 409 : error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }

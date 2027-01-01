@@ -1,3 +1,4 @@
+import { requireStock, StockError } from "@/lib/inventory/require-stock";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -74,6 +75,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     // Execute atomic dispatch posting
     const updated = await db.$transaction(
       async (tx) => {
+        await requireStock(tx, { warehouseId: dn.sourceWarehouseId }, dn.items);
         // 1. Post inventory movements for each line item (which strictly checks availability per ownership pool)
         for (const item of dn.items) {
           await postInventoryMovement(
@@ -163,7 +165,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       message: `Delivery Note ${dn.dnNumber} successfully dispatched. Warehouse stock deducted and customer site stock credited.`,
     });
   } catch (error: any) {
-    const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error instanceof StockError ? 409 : error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }

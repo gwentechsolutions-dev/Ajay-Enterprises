@@ -10,6 +10,17 @@ export async function GET(req: NextRequest) {
     await requirePermission(session, "inventory", "view");
 
     const warehouseId = req.nextUrl.searchParams.get("warehouseId");
+    if (req.nextUrl.searchParams.get("compact") === "1") {
+      const sourceSite = req.nextUrl.searchParams.get("siteId");
+      const data = await db.stockBalance.findMany({
+        where: sourceSite ? { siteId: sourceSite, warehouseId: null, locationType: "CUSTOMER_SITE" } : { warehouseId: warehouseId || { not: null }, siteId: null, locationType: "WAREHOUSE" },
+        select: {
+          warehouseId: true, materialVariantId: true, ownershipType: true, availableQty: true,
+          warehouse: warehouseId || sourceSite ? false : { select: { name: true } },
+        },
+      });
+      return NextResponse.json({ success: true, data }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     const siteId = req.nextUrl.searchParams.get("siteId");
     const materialVariantId = req.nextUrl.searchParams.get("materialVariantId");
     const locationType = req.nextUrl.searchParams.get("locationType");

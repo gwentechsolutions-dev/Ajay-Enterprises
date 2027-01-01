@@ -1,4 +1,5 @@
 "use client";
+import { checkStock } from "@/lib/inventory/check-stock";
 
 import * as React from "react";
 import Link from "next/link";
@@ -211,11 +212,15 @@ export default function MaterialReturnsPage() {
     };
   }, [loadData, canCreateReturnNote]);
 
+  const siteRequest = React.useRef(0);
   // Load site delivered materials when site is selected
   const loadSiteDeliveredMaterials = React.useCallback(
     async (siteId: string, deliveryNoteId?: string) => {
+      const request = ++siteRequest.current;
+      setPickupRequestForm(prev => ({ ...prev, items: [] }));
+      setSiteDeliveredMaterials([]);
       if (!siteId) {
-        setSiteDeliveredMaterials([]);
+        setLoadingSiteMaterials(false);
         setSiteDeliveryNotes([]);
         return;
       }
@@ -226,7 +231,8 @@ export default function MaterialReturnsPage() {
         if (deliveryNoteId) queryParams.set("deliveryNoteId", deliveryNoteId);
 
         const url = `/api/v1/return-notes/site-materials?${queryParams.toString()}`;
-        const result = await fetchWithClientCache(url, { ttlMs: 30_000 });
+        const result = await fetchWithClientCache(url, { forceRefresh: true });
+        if (request !== siteRequest.current) return;
 
         if (result && result.materials) {
           const materials = result.materials || [];
@@ -271,15 +277,19 @@ export default function MaterialReturnsPage() {
           }
         }
       } catch (err: any) {
+        if (request !== siteRequest.current) return;
         toast.error(`Error loading site stock: ${err.message}`);
       } finally {
-        setLoadingSiteMaterials(false);
+        if (request === siteRequest.current) setLoadingSiteMaterials(false);
       }
     },
     []
   );
 
   const handleCustomerChange = (customerId: string) => {
+    const request = ++siteRequest.current;
+    setLoadingSiteMaterials(false);
+    setSites([]);
     setPickupRequestForm((prev) => ({
       ...prev,
       customerId,
@@ -301,6 +311,7 @@ export default function MaterialReturnsPage() {
 
     fetchWithClientCache(`/api/v1/customers/${customerId}/sites`, { ttlMs: 60_000 })
       .then((data) => {
+        if (request !== siteRequest.current) return;
         if (Array.isArray(data)) {
           setSites(data);
           if (data.length > 0) {
@@ -356,8 +367,15 @@ export default function MaterialReturnsPage() {
   };
 
   // Submit Stage 1 / Stage 2: Create Return Pickup Request
+  const pickupProblem = checkStock(
+    pickupRequestForm.items.filter(i => i.isSelected).map(i => ({ ...i, quantity: i.expectedQty ?? i.returnedQty })),
+    siteDeliveredMaterials.map(m => ({ ...m, availableQty: m.currentHeldQty }))
+  );
+  const invalidPickup = loadingSiteMaterials || Boolean(pickupProblem);
+
   const handleCreatePickupRequest = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || invalidPickup) return;
     if (!pickupRequestForm.customerId) return toast.error("Please select a customer");
     if (!pickupRequestForm.customerSiteId) return toast.error("Please select returning construction site");
     if (!pickupRequestForm.receivingWarehouseId) return toast.error("Please select destination yard");
@@ -1391,9 +1409,10 @@ export default function MaterialReturnsPage() {
                 <Button type="button" variant="outline" onClick={() => setIsCreateModalOpen(false)}>
                   Cancel
                 </Button>
+                {!loadingSiteMaterials && pickupProblem && <span role="status" className="text-xs text-red-700">{pickupProblem}</span>}
                 <Button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || invalidPickup}
                   className="bg-[#0B1E36] hover:bg-[#071424] text-white font-bold"
                 >
                   {submitting ? (

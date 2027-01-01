@@ -1,3 +1,4 @@
+import { requireStock, StockError } from "@/lib/inventory/require-stock";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -76,7 +77,7 @@ export async function GET(req: NextRequest) {
       }
     );
   } catch (error: any) {
-    const status = error.message?.startsWith("UNAUTHORIZED") ? 401 : error.message?.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error instanceof StockError ? 409 : error.message?.startsWith("UNAUTHORIZED") ? 401 : error.message?.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }
@@ -104,6 +105,9 @@ export async function POST(req: NextRequest) {
 
     const result = await db.$transaction(
       async (tx) => {
+        await requireStock(tx, { siteId: input.customerSiteId }, input.items.map(item => ({
+          ...item, quantity: isImmediatePost ? item.returnedQty : item.expectedQty ?? item.returnedQty,
+        })));
         const mrnNumber = input.mrnNumber || (await generateNextDocumentNumber("MRN", undefined, tx));
 
         let linkedTripId: string | null = null;
@@ -489,7 +493,7 @@ export async function POST(req: NextRequest) {
         : `Material Return Pickup Request ${result.mrnNumber} created successfully (${result.status}).`,
     }, { status: 201 });
   } catch (error: any) {
-    const status = error.message?.startsWith("UNAUTHORIZED") ? 401 : error.message?.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error instanceof StockError ? 409 : error.message?.startsWith("UNAUTHORIZED") ? 401 : error.message?.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }

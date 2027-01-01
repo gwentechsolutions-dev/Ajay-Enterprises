@@ -1,3 +1,4 @@
+import { requireStock, StockError } from "@/lib/inventory/require-stock";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ success: true, data: hrns });
   } catch (error: any) {
-    const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error instanceof StockError ? 409 : error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }
@@ -64,24 +65,8 @@ export async function POST(req: NextRequest) {
 
     const result = await db.$transaction(
       async (tx) => {
-        // 1. Stock availability check in HIRED_IN pool at the warehouse
-        for (const item of input.items) {
-          const stock = await tx.stockBalance.findFirst({
-            where: {
-              materialVariantId: item.materialVariantId,
-              ownershipType: "HIRED_IN",
-              warehouseId: input.sourceWarehouseId,
-            },
-          });
-
-          const available = stock ? Number(stock.availableQty) : 0;
-          if (available < item.quantity) {
-            const variant = await tx.materialVariant.findUnique({ where: { id: item.materialVariantId } });
-            throw new Error(
-              `Insufficient HIRED_IN stock for ${variant?.name || item.materialVariantId}. Required: ${item.quantity}, Available: ${available}`
-            );
-          }
-        }
+        await requireStock(tx, { warehouseId: input.sourceWarehouseId },
+          input.items.map(item => ({ ...item, ownershipType: "HIRED_IN" })));
 
         const hrnNumber = input.hrnNumber || (await generateNextDocumentNumber("HRN", undefined, tx));
 
@@ -157,7 +142,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, data: result }, { status: 201 });
   } catch (error: any) {
-    const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 400;
+    const status = error instanceof StockError ? 409 : error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 400;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }

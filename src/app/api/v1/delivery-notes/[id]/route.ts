@@ -1,3 +1,4 @@
+import { requireStock, StockError } from "@/lib/inventory/require-stock";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     return NextResponse.json({ success: true, data: dn });
   } catch (error: any) {
-    const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error instanceof StockError ? 409 : error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }
@@ -99,6 +100,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     }
 
     const updated = await db.$transaction(async (tx) => {
+      const lines = items === undefined ? dn.items : items;
+      await requireStock(tx, { warehouseId: sourceWarehouseId || dn.sourceWarehouseId }, lines);
       // If items are provided, replace them
       if (Array.isArray(items) && items.length > 0) {
         await tx.deliveryNoteItem.deleteMany({
@@ -109,7 +112,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           data: items.map((it: any) => ({
             deliveryNoteId: id,
             materialVariantId: it.materialVariantId,
-            quantity: new Prisma.Decimal(it.quantity || it.dispatchedQty),
+            quantity: new Prisma.Decimal(it.quantity ?? it.dispatchedQty),
             ownershipType: it.ownershipType || "OWNED",
             dailyRate: it.dailyRate || it.dailyRentalRate ? new Prisma.Decimal(it.dailyRate || it.dailyRentalRate) : null,
             condition: it.condition || "GOOD",
@@ -171,7 +174,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
     return NextResponse.json({ success: true, data: updated });
   } catch (error: any) {
-    const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error instanceof StockError ? 409 : error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }
@@ -215,7 +218,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
 
     return NextResponse.json({ success: true, message: `Draft Delivery Note ${dn.dnNumber} discarded.` });
   } catch (error: any) {
-    const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error instanceof StockError ? 409 : error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }

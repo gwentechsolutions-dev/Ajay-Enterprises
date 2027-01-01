@@ -1,4 +1,5 @@
 "use client";
+import { useYardStock, StockNotice } from "@/lib/inventory/use-yard-stock";
 
 import * as React from "react";
 import Link from "next/link";
@@ -68,6 +69,8 @@ export default function StockTransfersPage() {
     ],
   });
 
+  const yard = useYardStock(isCreateModalOpen, stnForm.sourceWarehouseId, stnForm.items);
+  const dispatchStock = useYardStock(isDispatchModalOpen, dispatchTarget?.sourceWarehouseId, dispatchTarget?.items ?? []);
   const [receiveForm, setReceiveForm] = React.useState({
     remarks: "",
     items: [] as Array<{
@@ -148,6 +151,7 @@ export default function StockTransfersPage() {
 
   const handleCreateSTN = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting || yard.problem) return toast.error(yard.problem || "Already saving");
     if (!stnForm.sourceWarehouseId) return toast.error("Select source warehouse");
     if (!stnForm.destinationWarehouseId) return toast.error("Select destination warehouse");
     if (stnForm.sourceWarehouseId === stnForm.destinationWarehouseId) {
@@ -189,7 +193,7 @@ export default function StockTransfersPage() {
   };
 
   const handleConfirmDispatch = async () => {
-    if (!dispatchTarget) return;
+    if (!dispatchTarget || dispatching || dispatchStock.problem) return;
 
     try {
       setDispatching(true);
@@ -564,7 +568,8 @@ export default function StockTransfersPage() {
               >
                 Cancel
               </Button>
-              <Button type="submit" disabled={submitting} className="bg-[#0B1E36] text-white">
+              <StockNotice check={yard} />
+              <Button type="submit" disabled={submitting || Boolean(yard.problem)} className="bg-[#0B1E36] text-white">
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin mr-1" /> : null}
                 Save Transfer Note
               </Button>
@@ -715,9 +720,11 @@ export default function StockTransfersPage() {
                 >
                   Cancel
                 </Button>
+                <StockNotice check={dispatchStock} />
                 <Button
                   type="button"
                   onClick={handleConfirmDispatch}
+                  disabled={dispatching || Boolean(dispatchStock.problem)}
                   isLoading={dispatching}
                   loadingText="Dispatching..."
                   className="bg-[#0B1E36] hover:bg-[#071424] text-white font-semibold"

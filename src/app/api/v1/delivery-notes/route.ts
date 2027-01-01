@@ -1,3 +1,4 @@
+import { requireStock, StockError } from "@/lib/inventory/require-stock";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -102,7 +103,7 @@ export async function GET(req: NextRequest) {
       }
     );
   } catch (error: any) {
-    const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error instanceof StockError ? 409 : error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }
@@ -132,6 +133,10 @@ export async function POST(req: NextRequest) {
         );
       }
     }
+    // Reject shortages before generating a number or rental agreement.
+    const validateYard = (tx: Prisma.TransactionClient) =>
+      requireStock(tx, { warehouseId: input.sourceWarehouseId }, input.items);
+    await db.$transaction(validateYard);
     const dnNumber = input.dnNumber || (await generateNextDocumentNumber("DN"));
 
     // Auto-link or auto-generate Rental Agreement for this delivery / order
@@ -185,46 +190,49 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const dn = await db.deliveryNote.create({
-      data: {
-        dnNumber,
-        customerId: input.customerId,
-        customerSiteId: input.customerSiteId,
-        sourceWarehouseId: input.sourceWarehouseId,
-        rentalAgreementId: agreementId,
-        deliveryDate: input.deliveryDate ? new Date(input.deliveryDate) : new Date(),
-        status: "DRAFT",
-        driverName: input.driverName,
-        driverPhone: input.driverPhone,
-        vehicleNumber: input.vehicleNumber,
-        transportMode: input.transportMode || "COMPANY_VEHICLE",
-        startOdometer:
-          input.startOdometer !== undefined && input.startOdometer !== null
-            ? new Prisma.Decimal(input.startOdometer)
-            : null,
-        startOdometerPhotoUrl: input.startOdometerPhotoUrl || null,
-        eWayBillNumber: input.eWayBillNumber,
-        contactPersonId: input.contactPersonId || null,
-        notes: input.notes,
-        transportCharges: input.transportCharges ? new Prisma.Decimal(input.transportCharges) : new Prisma.Decimal(0),
-        items: {
-          create: input.items.map((it) => ({
-            materialVariantId: it.materialVariantId,
-            quantity: new Prisma.Decimal(it.quantity),
-            ownershipType: it.ownershipType,
-            dailyRate: it.dailyRate ? new Prisma.Decimal(it.dailyRate) : null,
-            condition: it.condition,
-            remarks: it.remarks,
-          })),
+    const dn = await db.$transaction(async tx => {
+      await validateYard(tx);
+      return tx.deliveryNote.create({
+        data: {
+          dnNumber,
+          customerId: input.customerId,
+          customerSiteId: input.customerSiteId,
+          sourceWarehouseId: input.sourceWarehouseId,
+          rentalAgreementId: agreementId,
+          deliveryDate: input.deliveryDate ? new Date(input.deliveryDate) : new Date(),
+          status: "DRAFT",
+          driverName: input.driverName,
+          driverPhone: input.driverPhone,
+          vehicleNumber: input.vehicleNumber,
+          transportMode: input.transportMode || "COMPANY_VEHICLE",
+          startOdometer:
+            input.startOdometer !== undefined && input.startOdometer !== null
+              ? new Prisma.Decimal(input.startOdometer)
+              : null,
+          startOdometerPhotoUrl: input.startOdometerPhotoUrl || null,
+          eWayBillNumber: input.eWayBillNumber,
+          contactPersonId: input.contactPersonId || null,
+          notes: input.notes,
+          transportCharges: input.transportCharges ? new Prisma.Decimal(input.transportCharges) : new Prisma.Decimal(0),
+          items: {
+            create: input.items.map((it) => ({
+              materialVariantId: it.materialVariantId,
+              quantity: new Prisma.Decimal(it.quantity),
+              ownershipType: it.ownershipType,
+              dailyRate: it.dailyRate ? new Prisma.Decimal(it.dailyRate) : null,
+              condition: it.condition,
+              remarks: it.remarks,
+            })),
+          },
         },
-      },
-      include: {
-        items: true,
-        customer: true,
-        customerSite: true,
-        sourceWarehouse: true,
-        rentalAgreement: { select: { id: true, agreementNumber: true, status: true, whatsAppStatus: true, version: true } },
-      },
+        include: {
+          items: true,
+          customer: true,
+          customerSite: true,
+          sourceWarehouse: true,
+          rentalAgreement: { select: { id: true, agreementNumber: true, status: true, whatsAppStatus: true, version: true } },
+        },
+      });
     });
 
     await logAuditEvent({
@@ -242,7 +250,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ success: true, data: dn }, { status: 201 });
   } catch (error: any) {
-    const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error instanceof StockError ? 409 : error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }
