@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { after, NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
@@ -27,10 +28,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       return NextResponse.json({ success: false, error: { message: "Delivery Note not found" } }, { status: 404 });
     }
 
-    if (dn.status === "DELIVERED") {
+    if (dn.status !== "DISPATCHED") {
       return NextResponse.json(
-        { success: false, error: { message: `Delivery Note ${dn.dnNumber} is already marked as DELIVERED.` } },
-        { status: 400 }
+        { success: false, error: { message: `Delivery Note ${dn.dnNumber} is already ${dn.status}. Refresh the delivery list.` } },
+        { status: 409 }
       );
     }
 
@@ -115,7 +116,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
       // 2. Update Delivery Note status
       const res = await tx.deliveryNote.update({
-        where: { id },
+        where: { id, status: "DISPATCHED" },
         data: {
           status: "DELIVERED",
           receiverName: input.receiverName,
@@ -143,9 +144,20 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         entityType: "DeliveryNote",
         entityId: dn.id,
         notes: `Recorded site delivery acknowledgement for ${dn.dnNumber} by receiver ${input.receiverName}`,
-      });
+      }, tx);
 
       return res;
+    });
+
+    // Only signal a refresh after commit. No note IDs, contacts or proof on the channel.
+    after(async () => {
+      try {
+        const channel = createAdminClient().channel("inventra-deliveries");
+        const result = await channel.httpSend("changed", {}, { timeout: 3000 });
+        if (!result.success) console.warn("Delivery refresh signal unavailable");
+      } catch {
+        console.warn("Delivery refresh signal unavailable");
+      }
     });
 
     // Notify customer site contact via WhatsApp
@@ -172,6 +184,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       message: `Delivery Note ${dn.dnNumber} successfully marked as DELIVERED with receiver acknowledgement.`,
     });
   } catch (error: any) {
+    if (error.code === "P2025") {
+      return NextResponse.json({ success: false, error: { message: "Delivery status changed. Check the updated list." } }, { status: 409 });
+    }
     const status = error.message.startsWith("UNAUTHORIZED") ? 401 : error.message.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }

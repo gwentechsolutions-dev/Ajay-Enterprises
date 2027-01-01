@@ -37,6 +37,16 @@ export async function GET(req: NextRequest) {
       assignedFilter = { sourceWarehouseId: session.warehouseId };
     }
 
+    if (searchParams.get("pendingOnly") === "1") {
+      const pending = await db.deliveryNote.findMany({
+        where: { ...assignedFilter, status: "DISPATCHED" },
+        select: { id: true },
+      });
+      return NextResponse.json({ ids: pending.map(note => note.id) }, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+
     const deliveryNotes = await db.deliveryNote.findMany({
       where: {
         customerId,

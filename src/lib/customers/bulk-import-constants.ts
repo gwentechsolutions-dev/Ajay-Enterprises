@@ -94,7 +94,7 @@ const STATE_ABBREVIATIONS: Record<string, string> = {
  * Resolves a state name, abbreviation, or GST state code to a canonical
  * Indian state name + 2-digit GST state code.
  */
-export function resolveIndianState(rawState?: string | null): {
+export function resolveIndianState(rawState?: string | null, exact = false): {
   state: string;
   stateCode: string;
   matched: boolean;
@@ -112,7 +112,7 @@ export function resolveIndianState(rawState?: string | null): {
   const found =
     INDIAN_STATES.find((s) => s.name.toLowerCase() === targetLower) ||
     INDIAN_STATES.find((s) => s.code === cleaned.padStart(2, "0")) ||
-    INDIAN_STATES.find((s) => s.name.toLowerCase().includes(targetLower));
+    (exact ? undefined : INDIAN_STATES.find((s) => s.name.toLowerCase().includes(targetLower)));
 
   if (found) {
     return { state: found.name, stateCode: found.code, matched: true };

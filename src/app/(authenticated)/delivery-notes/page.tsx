@@ -1,4 +1,5 @@
 "use client";
+import { watchDeliveries } from "@/lib/watch-deliveries";
 import { checkStock, stockKey } from "@/lib/inventory/check-stock";
 import { useYardStock, StockNotice } from "@/lib/inventory/use-yard-stock";
 
@@ -169,11 +170,27 @@ export default function DeliveryNotesPage() {
   });
   const [isDistanceManuallyEdited, setIsDistanceManuallyEdited] = React.useState(false);
 
+  const pendingIds = React.useRef<string[]>([]);
+  React.useEffect(() => {
+    pendingIds.current = deliveryNotes.filter(d => d.status === "DISPATCHED").map(d => d.id);
+    if (isDeliverModalOpen && !submitting && selectedDN &&
+        deliveryNotes.some(d => d.id === selectedDN.id && d.status === "DELIVERED")) {
+      setIsDeliverModalOpen(false);
+      toast.info("This delivery was already acknowledged. The list has been updated.");
+    }
+  }, [deliveryNotes, selectedDN, isDeliverModalOpen, submitting]);
+
+  const refreshNotes = React.useCallback(async () => {
+    const notes = await fetchWithClientCache("/api/v1/delivery-notes", { forceRefresh: true });
+    if (Array.isArray(notes)) setDeliveryNotes(notes);
+  }, []);
+  React.useEffect(() => watchDeliveries(() => pendingIds.current, refreshNotes), [refreshNotes]);
+
   const loadData = React.useCallback(async (forceRefresh = false) => {
     try {
       // 1. Primary: Fetch delivery notes
       const dnData = await fetchWithClientCache("/api/v1/delivery-notes", {
-        forceRefresh,
+        forceRefresh, ttlMs: 0,
         onBackgroundUpdate: (fresh) => setDeliveryNotes(Array.isArray(fresh) ? fresh : []),
       });
       if (dnData) setDeliveryNotes(Array.isArray(dnData) ? dnData : []);
@@ -717,6 +734,12 @@ export default function DeliveryNotesPage() {
       });
 
       const data = await res.json();
+      if (res.status === 409) {
+        setIsDeliverModalOpen(false);
+        toast.info(data.error?.message || "Delivery already recorded.");
+        await refreshNotes();
+        return;
+      }
       if (!res.ok) {
         const parsed = parseApiValidationErrors(data);
         if (parsed.hasErrors) {

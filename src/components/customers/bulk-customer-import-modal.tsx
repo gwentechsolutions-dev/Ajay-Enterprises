@@ -1,5 +1,6 @@
 "use client";
 
+import { SmartImport } from "./smart-import";
 import * as React from "react";
 import * as XLSX from "xlsx";
 import {
@@ -167,6 +168,8 @@ interface BulkCustomerImportModalProps {
 }
 
 export function BulkCustomerImportModal({ isOpen, onClose, onSuccess }: BulkCustomerImportModalProps) {
+  const [smart,setSmart] = React.useState(true);
+  const [busy,setBusy] = React.useState("");
   const [importMode, setImportMode] = React.useState<"CUSTOMERS" | "SITES">("CUSTOMERS");
   const [step, setStep] = React.useState<1 | 2 | 3 | 4>(1);
   const [fileName, setFileName] = React.useState("");
@@ -199,7 +202,8 @@ export function BulkCustomerImportModal({ isOpen, onClose, onSuccess }: BulkCust
   };
 
   const handleClose = () => {
-    if (importing || parsing) return;
+    if (importing || parsing || busy) return;
+    setSmart(true);
     resetState();
     onClose();
   };
@@ -418,6 +422,12 @@ export function BulkCustomerImportModal({ isOpen, onClose, onSuccess }: BulkCust
           </DialogTitle>
         </DialogHeader>
 
+        {step === 1 && <div className="flex gap-1 rounded-lg bg-slate-100 p-1 text-sm">
+          {[true,false].map(ai => <button type="button" key={String(ai)} aria-pressed={smart===ai}
+            className={smart===ai ? "rounded-md bg-[#0B1E36] text-white px-4 py-2" : "px-4 py-2 text-slate-600"}
+            disabled={!!busy || parsing} onClick={()=>setSmart(ai)}>{ai ? "DeepSeek import" : "Manual mapping"}</button>)}
+        </div>}
+        {smart ? <SmartImport busy={busy} setBusy={setBusy} onSuccess={onSuccess} onClose={handleClose}/> : <>
         {/* Step Indicator */}
         <div className="flex items-center gap-2 text-xs border-b border-slate-200 pb-3">
           {[
@@ -796,6 +806,7 @@ export function BulkCustomerImportModal({ isOpen, onClose, onSuccess }: BulkCust
             </Button>
           </div>
         )}
+        </>}
       </DialogContent>
     </Dialog>
   );
