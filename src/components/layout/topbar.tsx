@@ -29,6 +29,7 @@ import {
   Info,
   CheckCheck,
 } from "lucide-react";
+import { portals } from "./navigation";
 import { SessionUser } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -674,6 +675,18 @@ export function Topbar({ user, onMenuToggle }: TopbarProps) {
                 </div>
               </div>
 
+              {isExecutiveRole(user.role) && portals.some(p => isRouteAllowedForRole(user.role, p.href)) && (
+                <div className="border-b border-slate-100 pb-1 mb-1">
+                  <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">Switch portal</p>
+                  {portals.filter(p => isRouteAllowedForRole(user.role, p.href)).map(portal => (
+                    <Link key={portal.href} href={portal.href} onClick={() => setProfileOpen(false)}
+                      className="flex items-center gap-2.5 rounded-md px-2.5 py-2 text-xs text-slate-700 hover:bg-slate-100">
+                      <ArrowRight className="h-3.5 w-3.5 text-slate-400" />
+                      {portal.title}
+                    </Link>
+                  ))}
+                </div>
+              )}
               <div className="space-y-0.5">
                 <Link
                   href="/change-password"

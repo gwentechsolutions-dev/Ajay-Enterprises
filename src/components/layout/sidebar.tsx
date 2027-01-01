@@ -5,171 +5,47 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  LayoutDashboard,
-  Building2,
-  GitBranch,
-  Warehouse as WarehouseIcon,
-  Users,
-  ShieldCheck,
-  FileDigit,
-  History,
-  Users2,
-  Boxes,
-  Truck,
-  ReceiptIndianRupee,
-  BookOpen,
   ChevronLeft,
   ChevronRight,
-  HardHat,
-  Lock,
-  Layers,
-  ClipboardCheck,
-  Factory,
+  ChevronDown,
+  Warehouse,
+  LayoutDashboard,
+  Users2,
+  Boxes,
   ShoppingBag,
+  Truck,
   RotateCcw,
   ArrowLeftRight,
-  Repeat,
-  Compass,
+  ReceiptIndianRupee,
   FileText,
-  Calculator,
-  AlertTriangle,
-  CheckCircle2,
   IndianRupee,
-  Scale,
+  BookOpen,
+  HardHat,
   FileSpreadsheet,
-  Calendar,
-  Database,
+  Settings,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { SessionUser } from "@/lib/auth";
-import { getDefaultPortalForRole, isNavItemAllowedForRole } from "@/lib/portal-routing";
+import type { SessionUser } from "@/lib/auth";
+import { getDefaultPortalForRole } from "@/lib/portal-routing";
+import { navigationForRole, activeHref } from "./navigation";
 
-interface NavItem {
-  title: string;
-  href: string;
-  icon: React.ElementType;
-  disabled?: boolean;
-  badge?: string;
-}
-
-interface NavGroup {
-  group: string;
-  items: NavItem[];
-}
-
-const NAVIGATION: NavGroup[] = [
-  {
-    group: "Overview",
-    items: [
-      { title: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-      { title: "Inventory Hub", href: "/inventory", icon: Boxes },
-    ],
-  },
-  {
-    group: "Operations & Movement",
-    items: [
-      { title: "Delivery Notes (DN)", href: "/delivery-notes", icon: Truck },
-      { title: "Material Returns (MRN)", href: "/return-notes", icon: RotateCcw },
-      { title: "Direct Transfers (DSTN)", href: "/operations/direct-transfers", icon: ArrowLeftRight },
-      { title: "Stock Transfers (STN)", href: "/stock-transfers", icon: ArrowLeftRight },
-      { title: "Purchases & GRN", href: "/purchases", icon: ShoppingBag },
-      { title: "Hiring Notes (HDN/HRN)", href: "/hiring-notes", icon: Repeat },
-      { title: "Movement Ledger", href: "/movements", icon: History },
-    ],
-  },
-  {
-    group: "Rental & Billing Engine",
-    items: [
-      { title: "Rental Operations", href: "/rentals", icon: ReceiptIndianRupee },
-      { title: "Rental Agreements", href: "/rentals/agreements", icon: FileText },
-      { title: "Field Held Equipment", href: "/rentals/held-stock", icon: Boxes },
-      { title: "Monthly Statements", href: "/rentals/statements", icon: Calculator },
-      { title: "Damage & Loss Claims", href: "/rentals/damage-loss", icon: AlertTriangle },
-      { title: "Site Closure & Settlement", href: "/rentals/closures", icon: CheckCircle2 },
-    ],
-  },
-  {
-    group: "Invoicing & Financial ERP",
-    items: [
-      { title: "Tax Invoices", href: "/invoices", icon: FileText },
-      { title: "Purchase Bills", href: "/purchases/bills", icon: ShoppingBag },
-      { title: "Accounting Hub", href: "/accounting", icon: BookOpen },
-      { title: "General Ledger", href: "/accounting/journals", icon: FileSpreadsheet },
-      { title: "Receipts & Payments", href: "/accounting/payments", icon: IndianRupee },
-      { title: "GST & Statutory Tax", href: "/accounting/gst", icon: ReceiptIndianRupee },
-      { title: "Financial Reports", href: "/accounting/reports", icon: Scale },
-      { title: "Fiscal Years & Locks", href: "/accounting/periods", icon: Calendar },
-    ],
-  },
-  {
-    group: "Catalogue & Masters",
-    items: [
-      { title: "Customers & Sites", href: "/customers", icon: Users2 },
-      { title: "Material Catalogue", href: "/materials", icon: Layers },
-      { title: "Suppliers", href: "/suppliers", icon: Factory },
-      { title: "Warehouses & Yards", href: "/warehouses", icon: WarehouseIcon },
-      { title: "Branches", href: "/branches", icon: GitBranch },
-    ],
-  },
-  {
-    group: "Company Fleet & Logistics",
-    items: [
-      { title: "Fleet Overview", href: "/fleet", icon: Truck },
-      { title: "Company Vehicles", href: "/fleet/vehicles", icon: Truck },
-      { title: "Drivers Master", href: "/fleet/drivers", icon: Users },
-      { title: "Vehicle Trips", href: "/fleet/trips", icon: Compass },
-      { title: "Fuel Management", href: "/fleet/fuel", icon: Repeat },
-      { title: "Vehicle Maintenance", href: "/fleet/maintenance", icon: AlertTriangle },
-    ],
-  },
-  {
-    group: "Labour & Material Reconditioning",
-    items: [
-      { title: "Labour Overview", href: "/labour", icon: HardHat },
-      { title: "Workforce Register", href: "/labour/workers", icon: Users2 },
-      { title: "Daily Attendance", href: "/labour/attendance", icon: ClipboardCheck },
-      { title: "Wage Settlements", href: "/labour/wages", icon: Calculator },
-      { title: "Labour Advances", href: "/labour/advances", icon: IndianRupee },
-      { title: "Centering Material Repairs", href: "/material-maintenance", icon: Layers },
-    ],
-  },
-  {
-    group: "Portals (PWA & Yard)",
-    items: [
-      { title: "Warehouse Yard Portal", href: "/warehouse-portal", icon: WarehouseIcon },
-      { title: "Delivery Driver App", href: "/delivery-portal", icon: Compass },
-    ],
-  },
-  {
-    group: "Analytics & Reports",
-    items: [
-      { title: "Reports Hub", href: "/reports", icon: FileSpreadsheet },
-      { title: "Rental Analytics", href: "/reports/rentals", icon: ReceiptIndianRupee },
-      { title: "Customer Receivables", href: "/reports/customers", icon: Users2 },
-      { title: "Inventory Custody", href: "/reports/inventory", icon: Boxes },
-      { title: "Financial Statements", href: "/reports/financial", icon: Scale },
-      { title: "Fleet & Mileage", href: "/reports/fleet", icon: Truck },
-      { title: "Labour & Wages", href: "/reports/labour", icon: HardHat },
-      { title: "Material Repairs", href: "/reports/maintenance", icon: Layers },
-    ],
-  },
-  {
-    group: "Production Cutover & Launch",
-    items: [
-      { title: "Demo Data Manager", href: "/demo-data", icon: Database, badge: "Demo" },
-    ],
-  },
-  {
-    group: "Administration",
-    items: [
-      { title: "Company Profile", href: "/company", icon: Building2 },
-      { title: "Users", href: "/users", icon: Users },
-      { title: "Roles & Permissions", href: "/roles", icon: ShieldCheck },
-      { title: "Document Settings", href: "/document-settings", icon: FileDigit },
-      { title: "Audit Logs", href: "/audit-logs", icon: History },
-    ],
-  },
-];
+const icons = {
+  Warehouse,
+  LayoutDashboard,
+  Users2,
+  Boxes,
+  ShoppingBag,
+  Truck,
+  RotateCcw,
+  ArrowLeftRight,
+  ReceiptIndianRupee,
+  FileText,
+  IndianRupee,
+  BookOpen,
+  HardHat,
+  FileSpreadsheet,
+  Settings,
+};
 
 interface SidebarProps {
   user?: SessionUser;
@@ -188,12 +64,11 @@ export function Sidebar({ user, isCollapsed, setIsCollapsed, mobileOpen, setMobi
     setMobileOpen(false);
   }, [pathname, setMobileOpen]);
 
-  const filteredNavigation = React.useMemo(() => {
-    return NAVIGATION.map((group) => ({
-      ...group,
-      items: group.items.filter((item) => isNavItemAllowedForRole(user?.role, item.href)),
-    })).filter((group) => group.items.length > 0);
-  }, [user?.role]);
+  const groups = React.useMemo(() => navigationForRole(user?.role), [user?.role]);
+  const current = activeHref(groups, pathname);
+  const [expanded, setExpanded] = React.useState<string | null | undefined>();
+  React.useEffect(() => setExpanded(undefined), [pathname]);
+  const compact = isCollapsed && !mobileOpen;
 
   return (
     <>
@@ -207,14 +82,15 @@ export function Sidebar({ user, isCollapsed, setIsCollapsed, mobileOpen, setMobi
 
       {/* Sidebar Container */}
       <aside
+        aria-label="Main navigation"
         className={cn(
           "fixed top-0 bottom-0 left-0 z-50 flex flex-col border-r border-slate-800 bg-[#0B1E36] text-white transition-all duration-300 ease-in-out select-none touch-manipulation",
-          isCollapsed ? "w-20" : "w-64",
-          mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
+          compact ? "w-20" : "w-64",
+          mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0",
         )}
       >
         {/* Brand Header */}
-        <div className="flex min-h-16 items-center justify-between border-b border-slate-800 px-4 pt-[env(safe-area-inset-top,0px)]">
+        <div className="flex min-h-16 items-center justify-between border-b border-slate-800 px-2 pt-[env(safe-area-inset-top,0px)]">
           <Link
             href={getDefaultPortalForRole(user?.role)}
             className="flex items-center gap-3 overflow-hidden select-none touch-manipulation"
@@ -231,7 +107,7 @@ export function Sidebar({ user, isCollapsed, setIsCollapsed, mobileOpen, setMobi
                 priority
               />
             </div>
-            {!isCollapsed && (
+            {!compact && (
               <div className="flex flex-col truncate">
                 <span className="text-base font-bold tracking-tight text-white leading-tight">
                   INVENTRA
@@ -246,79 +122,113 @@ export function Sidebar({ user, isCollapsed, setIsCollapsed, mobileOpen, setMobi
           {/* Desktop Collapse Toggle */}
           <button
             type="button"
+            aria-label={isCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             onClick={() => setIsCollapsed(!isCollapsed)}
-            className="hidden lg:flex h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
+            className="hidden lg:flex shrink-0 h-7 w-7 items-center justify-center rounded-md text-slate-400 hover:bg-slate-800 hover:text-white transition-colors"
           >
             {isCollapsed ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
           </button>
         </div>
 
-        {/* Navigation Links */}
-        <div className="flex-1 overflow-y-auto py-4 px-3 space-y-6 overscroll-contain select-none touch-manipulation">
-          {filteredNavigation.map((group) => (
-            <div key={group.group} className="space-y-1">
-              {!isCollapsed && (
-                <div className="px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-2">
-                  {group.group}
-                </div>
+        <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-3 overscroll-contain">
+          {groups.map(({ group, items }) => (
+            <div key={group} className="space-y-0.5">
+              {!compact && (
+                <h2 className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
+                  {group}
+                </h2>
               )}
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive = pathname === item.href || pathname?.startsWith(item.href + "/");
+              {items.map(({ title, icon, links }) => {
+                const Icon = icons[icon];
+                const active = links.some((link) => link.href === current);
+                const open = !compact && (expanded === undefined ? active : expanded === title);
+                const row = cn(
+                  "flex w-full min-h-[44px] items-center gap-2.5 px-3 rounded-lg text-sm font-medium text-left transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white",
+                  active
+                    ? "bg-accent-500 text-white"
+                    : "text-slate-300 hover:bg-slate-800 hover:text-white",
+                  compact && "justify-center",
+                );
+                const label = (
+                  <>
+                    <Icon aria-hidden className="h-4 w-4 shrink-0" />
+                    <span className={compact ? "sr-only" : "flex-1"}>{title}</span>
+                  </>
+                );
 
-                if (item.disabled) {
+                if (links.length === 1) {
+                  const { href } = links[0];
                   return (
-                    <div
-                      key={item.title}
-                      title={isCollapsed ? `${item.title} (${item.badge || 'Coming Soon'})` : undefined}
-                      className={cn(
-                        "flex items-center gap-3 rounded-lg px-3 py-2.5 min-h-[44px] text-sm text-slate-500 cursor-not-allowed select-none transition-colors opacity-60",
-                        isCollapsed ? "justify-center" : "justify-between"
-                      )}
+                    <Link
+                      key={title}
+                      href={href}
+                      className={row}
+                      draggable={false}
+                      prefetch={false}
+                      onMouseEnter={() => router.prefetch(href)}
+                      onFocus={() => router.prefetch(href)}
+                      onClick={() => setMobileOpen(false)}
+                      title={compact ? title : undefined}
+                      aria-current={active ? "page" : undefined}
                     >
-                      <div className="flex items-center gap-3">
-                        <Icon className="h-4 w-4 shrink-0 text-slate-500" />
-                        {!isCollapsed && <span>{item.title}</span>}
-                      </div>
-                      {!isCollapsed && item.badge && (
-                        <span className="rounded bg-slate-800/80 px-1.5 py-0.5 text-[9px] font-medium text-slate-400 flex items-center gap-1">
-                          <Lock className="h-2.5 w-2.5" />
-                          {item.badge}
-                        </span>
-                      )}
-                    </div>
+                      {label}
+                    </Link>
                   );
                 }
 
                 return (
-                  <Link
-                    key={item.title}
-                    href={item.href}
-                    prefetch={false}
-                    onMouseEnter={() => router.prefetch(item.href)}
-                    onFocus={() => router.prefetch(item.href)}
-                    onClick={() => setMobileOpen(false)}
-                    title={isCollapsed ? item.title : undefined}
-                    draggable={false}
-                    className={cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2.5 min-h-[44px] text-sm font-medium transition-all active:scale-[0.98] select-none touch-manipulation",
-                      isActive
-                        ? "bg-accent-500 text-white font-semibold shadow-sm"
-                        : "text-slate-300 hover:bg-slate-800 hover:text-white",
-                      isCollapsed && "justify-center"
+                  <div key={title}>
+                    <button
+                      type="button"
+                      className={row}
+                      title={compact ? title : undefined}
+                      aria-expanded={open}
+                      onClick={() => {
+                        if (compact) setIsCollapsed(false);
+                        setExpanded(open ? null : title);
+                      }}
+                    >
+                      {label}
+                      {!compact && (
+                        <ChevronDown
+                          aria-hidden
+                          className={cn("h-4 w-4 transition-transform", open && "rotate-180")}
+                        />
+                      )}
+                    </button>
+                    {open && (
+                      <div className="ml-5 my-1 border-l border-slate-600 pl-2">
+                        {links.map((link) => (
+                          <Link
+                            key={link.href}
+                            href={link.href}
+                            draggable={false}
+                            prefetch={false}
+                            onClick={() => setMobileOpen(false)}
+                            onMouseEnter={() => router.prefetch(link.href)}
+                            onFocus={() => router.prefetch(link.href)}
+                            aria-current={current === link.href ? "page" : undefined}
+                            className={cn(
+                              "flex min-h-[44px] items-center rounded-md px-2 text-[13px] hover:bg-slate-800 hover:text-white",
+                              current === link.href
+                                ? "bg-slate-800 font-semibold text-orange-300"
+                                : "text-slate-300",
+                            )}
+                          >
+                            {link.title}
+                          </Link>
+                        ))}
+                      </div>
                     )}
-                  >
-                    <Icon className={cn("h-4 w-4 shrink-0", isActive ? "text-white" : "text-slate-400")} />
-                    {!isCollapsed && <span>{item.title}</span>}
-                  </Link>
+                  </div>
                 );
               })}
             </div>
           ))}
-        </div>
+        </nav>
 
         {/* Operating Identity Footer */}
-        {!isCollapsed ? (
+        {!compact ? (
           <div className="p-3 border-t border-slate-800 bg-[#071322] pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] select-none">
             <div className="flex items-center justify-between text-xs text-slate-400">
               <span className="truncate">AJAY ENTERPRISES ERP</span>
@@ -336,4 +246,3 @@ export function Sidebar({ user, isCollapsed, setIsCollapsed, mobileOpen, setMobi
     </>
   );
 }
-

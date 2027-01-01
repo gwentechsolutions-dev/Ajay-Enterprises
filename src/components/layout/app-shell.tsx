@@ -4,7 +4,6 @@ import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
-import { DemoModeBanner } from "./demo-mode-banner";
 import { SessionUser } from "@/lib/auth";
 import { Toaster } from "sonner";
 import { cn } from "@/lib/utils";
@@ -53,9 +52,6 @@ export function AppShell({ user, children }: AppShellProps) {
             isDeliveryPortal && "max-md:ml-0"
           )}
         >
-          {/* Global Demo Mode Banner */}
-          <DemoModeBanner />
-
           {/* Topbar - sticky at top with safe-area padding for mobile PWA notch/island */}
           <div className={cn("sticky top-0 z-30 bg-white", isDeliveryPortal && "max-md:hidden")}>
             <Topbar user={user} onMenuToggle={() => setMobileOpen(true)} />
