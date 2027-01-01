@@ -1,3 +1,4 @@
+import { deliveryScope } from "@/lib/delivery-scope";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { after, NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -14,9 +15,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const session = await getSession();
     await requirePermission(session, "delivery_notes", "edit");
     const { id } = await params;
+    const { where: scope } = await deliveryScope(db, session);
 
     const dn = await db.deliveryNote.findUnique({
-      where: { id },
+      where: { id, AND: scope },
       include: {
         customer: true,
         customerSite: true,
@@ -116,7 +118,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
       // 2. Update Delivery Note status
       const res = await tx.deliveryNote.update({
-        where: { id, status: "DISPATCHED" },
+        where: { id, status: "DISPATCHED", AND: scope },
         data: {
           status: "DELIVERED",
           receiverName: input.receiverName,

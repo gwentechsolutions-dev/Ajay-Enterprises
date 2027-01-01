@@ -1,5 +1,6 @@
 "use client";
 
+import { useCurrentUser } from "@/lib/auth-context";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
@@ -35,6 +36,9 @@ export function WhatsAppShareButton({
   className = "",
   label = "WhatsApp",
 }: WhatsAppShareButtonProps) {
+  const { role, isDeliveryPerson } = useCurrentUser();
+  if ((docType === "DN" || docType === "MRN") && (!role || isDeliveryPerson)) return null;
+
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     const origin = typeof window !== "undefined" ? window.location.origin : "";

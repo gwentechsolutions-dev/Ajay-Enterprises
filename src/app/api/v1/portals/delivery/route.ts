@@ -1,3 +1,4 @@
+import { deliveryScope, isDriver } from "@/lib/delivery-scope";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
@@ -9,7 +10,7 @@ export async function GET(req: NextRequest) {
     await requirePermission(session, "delivery_portal", "view");
 
     // Filter by assigned driver phone or name if user is DELIVERY_PERSONNEL
-    const isDriverOnly = session?.role === "DELIVERY_PERSONNEL";
+    const isDriverOnly = isDriver(session);
     const sessionName = session?.name || "";
     const sessionMobile = session?.mobile || undefined;
 
@@ -26,18 +27,7 @@ export async function GET(req: NextRequest) {
         })
       : null;
 
-    // DeliveryNote uses tripDeliveryNotes -> trip -> driver, plus driverName and driverPhone
-    const dnConditions: any[] = [];
-    if (driver) {
-      dnConditions.push({ tripDeliveryNotes: { some: { trip: { driverId: driver.id } } } });
-    }
-    if (sessionName) {
-      dnConditions.push({ driverName: { contains: sessionName, mode: "insensitive" } });
-    }
-    if (sessionMobile) {
-      dnConditions.push({ driverPhone: sessionMobile });
-    }
-    const dnDriverFilter = isDriverOnly && dnConditions.length > 0 ? { OR: dnConditions } : {};
+    const { where: dnDriverFilter } = await deliveryScope(db, session);
 
     // MaterialReturnNote uses vehicleTrip -> driver, plus driverName and driverPhone
     const mrnConditions: any[] = [];
@@ -353,6 +343,7 @@ export async function GET(req: NextRequest) {
           destinationSite: { select: { id: true, siteName: true } },
           returnNotes: { select: { id: true, mrnNumber: true, status: true } },
           deliveryNotes: {
+            where: { deliveryNote: dnDriverFilter },
             select: {
               id: true,
               deliveryNote: { select: { id: true, dnNumber: true, status: true } },

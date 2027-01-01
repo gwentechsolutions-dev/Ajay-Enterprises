@@ -1,3 +1,4 @@
+import { deliveryScope, isDriver } from "@/lib/delivery-scope";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -29,6 +30,7 @@ export async function POST(
     }
 
     const { id } = await params;
+    const { where: scope, driver: assignedDriver } = await deliveryScope(db, session);
     const body = await req.json();
     const parsed = startDeliveryTripSchema.safeParse(body);
     if (!parsed.success) {
@@ -38,7 +40,7 @@ export async function POST(
     const { startOdometer, startOdometerPhotoUrl } = parsed.data;
 
     const dn = await db.deliveryNote.findUnique({
-      where: { id },
+      where: { id, AND: scope },
       include: {
         customer: { select: { name: true } },
         customerSite: { select: { id: true, siteName: true } },
@@ -91,7 +93,7 @@ export async function POST(
     const result = await db.$transaction(async (tx) => {
       // 1. Update DeliveryNote with driver-verified start odometer
       const updatedDn = await tx.deliveryNote.update({
-        where: { id: dn.id },
+        where: { id: dn.id, AND: scope },
         data: {
           startOdometer: odoDecimal,
           ...(startOdometerPhotoUrl !== undefined ? { startOdometerPhotoUrl: startOdometerPhotoUrl || null } : {}),
@@ -106,7 +108,7 @@ export async function POST(
           })
         : null;
 
-      const driver =
+      const driver = isDriver(session) ? assignedDriver :
         (dn.driverPhone
           ? await tx.driver.findFirst({ where: { mobileNumber: dn.driverPhone.trim() } })
           : null) ||

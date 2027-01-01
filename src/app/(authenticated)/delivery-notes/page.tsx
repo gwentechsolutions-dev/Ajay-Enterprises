@@ -190,7 +190,7 @@ export default function DeliveryNotesPage() {
     try {
       // 1. Primary: Fetch delivery notes
       const dnData = await fetchWithClientCache("/api/v1/delivery-notes", {
-        forceRefresh, ttlMs: 0,
+        forceRefresh: forceRefresh || isDeliveryPerson, ttlMs: 0,
         onBackgroundUpdate: (fresh) => setDeliveryNotes(Array.isArray(fresh) ? fresh : []),
       });
       if (dnData) setDeliveryNotes(Array.isArray(dnData) ? dnData : []);
@@ -251,7 +251,7 @@ export default function DeliveryNotesPage() {
         console.warn("Could not pre-load auxiliary master data:", err);
       }
     }
-  }, [canCreateDeliveryNote]);
+  }, [canCreateDeliveryNote, isDeliveryPerson]);
 
   const yard = useYardStock(isCreateModalOpen, dnForm.sourceWarehouseId, dnForm.items);
   const { stocks: yardStocks, pending: checkingYardStocks } = yard;

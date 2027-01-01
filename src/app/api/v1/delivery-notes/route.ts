@@ -1,3 +1,4 @@
+import { deliveryScope } from "@/lib/delivery-scope";
 import { requireStock, StockError } from "@/lib/inventory/require-stock";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -22,19 +23,9 @@ export async function GET(req: NextRequest) {
     const warehouseId = searchParams.get("warehouseId") || undefined;
     const status = searchParams.get("status") || undefined;
 
-    // Delivery personnel can only see deliveries assigned to them or their warehouse if scoped
-    const userScope = session?.scope;
-    let assignedFilter: any = {};
-    if (session?.role === "DELIVERY_PERSONNEL") {
-      assignedFilter = {
-        OR: [
-          { driverName: { contains: session.name, mode: "insensitive" } },
-          { driverPhone: session.mobile || undefined },
-          { status: "DISPATCHED" }, // Can see dispatches requiring delivery
-        ],
-      };
-    } else if (userScope === "ASSIGNED_WAREHOUSE" && session?.warehouseId) {
-      assignedFilter = { sourceWarehouseId: session.warehouseId };
+    const { where: assignedFilter } = await deliveryScope(db, session);
+    if (session?.scope === "ASSIGNED_WAREHOUSE" && session.warehouseId) {
+      assignedFilter.sourceWarehouseId = session.warehouseId;
     }
 
     if (searchParams.get("pendingOnly") === "1") {

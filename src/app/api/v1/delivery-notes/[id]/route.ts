@@ -1,3 +1,4 @@
+import { deliveryScope, isDriver } from "@/lib/delivery-scope";
 import { requireStock, StockError } from "@/lib/inventory/require-stock";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
@@ -12,9 +13,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const session = await getSession();
     await requirePermission(session, "delivery_notes", "view");
     const { id } = await params;
+    const { where: scope } = await deliveryScope(db, session);
 
     const dn = await db.deliveryNote.findUnique({
-      where: { id },
+      where: { id, AND: scope },
       include: {
         customer: true,
         customerSite: true,
@@ -50,6 +52,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   try {
     const session = await getSession();
     await requirePermission(session, "delivery_notes", "edit");
+    if (isDriver(session)) return NextResponse.json({ success: false, error: { message: "Drivers cannot edit DN assignments." } }, { status: 403 });
     const { id } = await params;
 
     const dn = await db.deliveryNote.findUnique({

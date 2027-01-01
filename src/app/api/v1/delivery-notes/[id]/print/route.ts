@@ -1,3 +1,4 @@
+import { deliveryScope } from "@/lib/delivery-scope";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
@@ -11,6 +12,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       await requirePermission(session, "delivery_notes", "view");
     }
     const { id } = await params;
+    const { where: scope } = await deliveryScope(db, session);
 
     const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "ajay-enterprises-gwen-tech.vercel.app";
     const proto = req.headers.get("x-forwarded-proto") || "https";
@@ -18,7 +20,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     const dn = await db.deliveryNote.findFirst({
       where: {
-        OR: [{ id }, { dnNumber: id }],
+        AND: [scope, { OR: [{ id }, { dnNumber: id }] }],
       },
       include: {
         customer: true,
