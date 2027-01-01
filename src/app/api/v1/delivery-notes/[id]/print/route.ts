@@ -1,3 +1,4 @@
+import {markDocument} from "@/lib/testing-mode";
 import { deliveryScope } from "@/lib/delivery-scope";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
@@ -126,7 +127,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       documentUrl: `${origin}/slips/delivery-notes/${dn.id}`,
     });
 
-    return new Response(html, {
+    return new Response(await markDocument(html), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "X-Robots-Tag": "all, index, follow, max-image-preview:large",

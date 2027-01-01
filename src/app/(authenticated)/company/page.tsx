@@ -1,4 +1,5 @@
 "use client";
+import {TestingMode} from "./testing-mode";
 
 import * as React from "react";
 import Image from "next/image";
@@ -179,8 +180,8 @@ export default function CompanyProfilePage() {
           gstLegalName: json.data.gstLegalName || "",
           gstTradeName: json.data.gstTradeName || "",
           gstType: json.data.gstType || "REGULAR",
-          gstState: json.data.gstState || "Karnataka",
-          gstStateCode: json.data.gstStateCode || "29",
+          gstState: json.data.gstState || "",
+          gstStateCode: json.data.gstStateCode || "",
           gstRegistrationDate: json.data.gstRegistrationDate
             ? new Date(json.data.gstRegistrationDate).toISOString().split("T")[0]
             : "",
@@ -421,6 +422,7 @@ export default function CompanyProfilePage() {
         </Button>
       </div>
 
+      {company&&<TestingMode testing={company.testingMode!==false}/>}
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
         <TabsList className="bg-slate-100 p-1 rounded-xl">
@@ -649,7 +651,7 @@ export default function CompanyProfilePage() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="gstin">GSTIN (15 Digits)</Label>
+                  <Label htmlFor="gstin">GSTIN (15 characters)</Label>
                   <Input
                     id="gstin"
                     placeholder="29ABCDE1234F1Z5"
@@ -681,12 +683,12 @@ export default function CompanyProfilePage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="gstState">Registered GST State</Label>
-                  <Input id="gstState" placeholder="e.g. Karnataka" {...register("gstState")} />
+                  <Input id="gstState" placeholder="Registered state" {...register("gstState")} />
                 </div>
 
                 <div className="space-y-1.5">
                   <Label htmlFor="gstStateCode">State Code (2 Digits)</Label>
-                  <Input id="gstStateCode" placeholder="29" maxLength={2} className="font-mono" {...register("gstStateCode")} error={!!errors.gstStateCode} />
+                  <Input id="gstStateCode" placeholder="State code" maxLength={2} className="font-mono" {...register("gstStateCode")} error={!!errors.gstStateCode} />
                   {errors.gstStateCode && <p className="text-xs text-red-600">{errors.gstStateCode.message}</p>}
                 </div>
               </div>

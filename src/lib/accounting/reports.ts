@@ -1,3 +1,5 @@
+import {companyInfo} from "./gst-policy";
+import {outwardGroup} from "./gst-reconcile";
 import { boundary, months, indiaDay } from "./calendar";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -220,7 +222,7 @@ export async function getCustomerAgeing(asOfDate?: Date | string) {
   const unpaidInvoices = await db.invoice.findMany({
     where: {
       invoiceDate: { lte: now },
-      status: { in: ["ISSUED", "POSTED"] },
+      status: { in: ["ISSUED", "POSTED", "PAID", "PARTIALLY_PAID"] },
       paymentStatus: { in: ["UNPAID", "PARTIAL"] },
       outstandingAmount: { gt: 0 },
     },
@@ -360,7 +362,7 @@ export async function getGstr1Summary(startDate?: Date | string, endDate?: Date 
 
   const invoices = await db.invoice.findMany({
     where: {
-      status: { in: ["ISSUED", "POSTED"] },
+      status: { in: ["ISSUED", "POSTED", "PAID", "PARTIALLY_PAID"] },
       invoiceDate: { gte: start, lte: end },
     },
     include: {
@@ -372,7 +374,7 @@ export async function getGstr1Summary(startDate?: Date | string, endDate?: Date 
 
   const creditDebitNotes = await db.creditDebitNote.findMany({
     where: {
-      status: { in: ["ISSUED", "POSTED"] },
+      status: { in: ["ISSUED", "POSTED", "PAID", "PARTIALLY_PAID"] },
       noteDate: { gte: start, lte: end },
     },
     include: {
@@ -394,7 +396,7 @@ export async function getGstr1Summary(startDate?: Date | string, endDate?: Date 
   let grandTotal = new Prisma.Decimal(0);
 
   for (const inv of invoices) {
-    totalTaxable = totalTaxable.plus(inv.taxableAmount);
+    if(!outwardGroup(inv).startsWith("8 ")) totalTaxable = totalTaxable.plus(inv.taxableAmount);
     totalCgst = totalCgst.plus(inv.cgstAmount);
     totalSgst = totalSgst.plus(inv.sgstAmount);
     totalIgst = totalIgst.plus(inv.igstAmount);
@@ -431,10 +433,10 @@ export async function getGstr1Summary(startDate?: Date | string, endDate?: Date 
     }
 
     for (const it of inv.items) {
-      const code = it.hsnSacCode;
+      const code = [isB2B?"B2B":"B2C",it.hsnSacCode,it.uom,it.gstRatePercent].join("|");
       if (!hsnSummaryMap[code]) {
         hsnSummaryMap[code] = {
-          hsnSac: code,
+          hsnSac: it.hsnSacCode,segment:isB2B?"B2B":"B2C",rate:it.gstRatePercent,
           description: it.itemDescription,
           uom: it.uom,
           totalQty: new Prisma.Decimal(0),
@@ -467,18 +469,18 @@ export async function getGstr1Summary(startDate?: Date | string, endDate?: Date 
     const isCredit = cdn.noteType.includes("CREDIT");
     const sign = isCredit ? new Prisma.Decimal(-1) : new Prisma.Decimal(1);
 
-    cdnNetTaxable = cdnNetTaxable.plus(cdn.taxableAmount.mul(sign));
+    if(!outwardGroup(cdn.invoice).startsWith("8 ")) cdnNetTaxable = cdnNetTaxable.plus(cdn.taxableAmount.mul(sign));
     cdnNetCgst = cdnNetCgst.plus(cdn.cgstAmount.mul(sign));
     cdnNetSgst = cdnNetSgst.plus(cdn.sgstAmount.mul(sign));
     cdnNetIgst = cdnNetIgst.plus(cdn.igstAmount.mul(sign));
 
     return {
-      noteNumber: cdn.noteNumber,
+      noteNumber: cdn.noteNumber,customerId:cdn.customerId,invoiceId:cdn.invoiceId,group:cdn.invoice.customerGstin?"9B · Registered":"9B / B2C review",
       noteType: cdn.noteType,
       noteDate: cdn.noteDate,
-      originalInvoiceNumber: cdn.invoice.invoiceNumber,
+      originalInvoiceNumber: cdn.invoice.invoiceNumber,placeOfSupply:cdn.invoice.placeOfSupply,
       customerName: cdn.customer.name,
-      customerGstin: cdn.customer.gstin,
+      customerGstin: cdn.invoice.customerGstin,
       taxableAmount: cdn.taxableAmount,
       cgstAmount: cdn.cgstAmount,
       sgstAmount: cdn.sgstAmount,
@@ -501,6 +503,7 @@ export async function getGstr1Summary(startDate?: Date | string, endDate?: Date 
     grossSgst: totalSgst,
     grossIgst: totalIgst,
     grossTotal: grandTotal,
+    netGrandTotal:formattedCdnNotes.reduce((v,n)=>n.noteType.includes("CREDIT")?v.minus(n.grandTotal):v.plus(n.grandTotal),grandTotal),
     netTaxable,
     netCgst,
     netSgst,
@@ -511,7 +514,7 @@ export async function getGstr1Summary(startDate?: Date | string, endDate?: Date 
     totalSgst,
     totalIgst,
     totalTax: totalCgst.plus(totalSgst).plus(totalIgst),
-    invoices,
+    invoices: invoices.map(inv=>({...inv,group:outwardGroup(inv)})),
     b2bCount: b2bInvoices.length,
     b2cCount: b2cInvoices.length,
     b2bInvoices,
@@ -529,58 +532,12 @@ export async function getGstr1Summary(startDate?: Date | string, endDate?: Date 
  * 7. GSTR-3B Summary (Net Outward Liability vs Inward ITC Available)
  * Reconciles outward liability (less credit notes) against eligible ITC and Table 4(D) blocked credits.
  */
-export async function getGstr3bSummary(startDate?: Date | string, endDate?: Date | string) {
+export async function getGstr3bSummary(startDate?: Date | string, endDate?: Date | string, summary?:Awaited<ReturnType<typeof getGstr1Summary>>) {
   const end = endDate ? boundary(endDate, true) : new Date();
   const start = startDate ? boundary(startDate) : boundary(indiaDay(end).slice(0, 7) + "-01");
   if (!(start <= end)) throw new Error("Invalid reporting interval");
 
-  // Outward Supplies (Invoices)
-  const outward = await db.invoice.aggregate({
-    where: {
-      status: { in: ["ISSUED", "POSTED"] },
-      invoiceDate: { gte: start, lte: end },
-    },
-    _sum: {
-      taxableAmount: true,
-      cgstAmount: true,
-      sgstAmount: true,
-      igstAmount: true,
-      grandTotal: true,
-    },
-  });
-
-  // Credit / Debit Notes for outward adjustments
-  const cdnNotes = await db.creditDebitNote.findMany({
-    where: {
-      status: { in: ["ISSUED", "POSTED"] },
-      noteDate: { gte: start, lte: end },
-    },
-    select: {
-      noteType: true,
-      taxableAmount: true,
-      cgstAmount: true,
-      sgstAmount: true,
-      igstAmount: true,
-      totalAmount: true,
-    },
-  });
-
-  let cdnNetTaxable = new Prisma.Decimal(0);
-  let cdnNetCgst = new Prisma.Decimal(0);
-  let cdnNetSgst = new Prisma.Decimal(0);
-  let cdnNetIgst = new Prisma.Decimal(0);
-  let cdnNetTotal = new Prisma.Decimal(0);
-
-  for (const cdn of cdnNotes) {
-    const isCredit = cdn.noteType.includes("CREDIT");
-    const sign = isCredit ? new Prisma.Decimal(-1) : new Prisma.Decimal(1);
-    cdnNetTaxable = cdnNetTaxable.plus(cdn.taxableAmount.mul(sign));
-    cdnNetCgst = cdnNetCgst.plus(cdn.cgstAmount.mul(sign));
-    cdnNetSgst = cdnNetSgst.plus(cdn.sgstAmount.mul(sign));
-    cdnNetIgst = cdnNetIgst.plus(cdn.igstAmount.mul(sign));
-    cdnNetTotal = cdnNetTotal.plus(cdn.totalAmount.mul(sign));
-  }
-
+  const outward=summary??await getGstr1Summary(startDate,endDate);
   // Inward Supplies & Eligible ITC (Purchase Bills)
   const inwardEligible = await db.purchaseBill.aggregate({
     where: {
@@ -613,20 +570,33 @@ export async function getGstr3bSummary(startDate?: Date | string, endDate?: Date
     },
   });
 
-  const outTaxable = (outward._sum.taxableAmount || new Prisma.Decimal(0)).plus(cdnNetTaxable);
-  const outCgst = (outward._sum.cgstAmount || new Prisma.Decimal(0)).plus(cdnNetCgst);
-  const outSgst = (outward._sum.sgstAmount || new Prisma.Decimal(0)).plus(cdnNetSgst);
-  const outIgst = (outward._sum.igstAmount || new Prisma.Decimal(0)).plus(cdnNetIgst);
-  const outTotal = (outward._sum.grandTotal || new Prisma.Decimal(0)).plus(cdnNetTotal);
+  const {netTaxable:outTaxable,netCgst:outCgst,netSgst:outSgst,netIgst:outIgst,netGrandTotal:outTotal}=outward;
 
   const inCgst = inwardEligible._sum.cgstAmount || new Prisma.Decimal(0);
   const inSgst = inwardEligible._sum.sgstAmount || new Prisma.Decimal(0);
   const inIgst = inwardEligible._sum.igstAmount || new Prisma.Decimal(0);
 
+  // Only CA-confirmed balances carry forward. Never turn an estimate into claimed credit.
+  const {registration}=await companyInfo();
+  const first=indiaDay(start).slice(0,7);
+  const previous=indiaDay(new Date(boundary(first+"-01").getTime()-1)).slice(0,7);
+  const papers=registration?await db.gstRecord.findMany({where:{registration,OR:[{kind:"OPENING",period:first},{kind:"FILING",period:previous},{kind:"ADJUST",period:{gte:first,lte:indiaDay(end).slice(0,7)}}]},orderBy:{createdAt:"desc"}}):[];
+  const opening=papers.find(r=>r.kind==="OPENING")?.payload as any;
+  const filed=papers.find(r=>r.kind==="FILING"&&(r.payload as any).form==="GSTR-3B")?.payload as any;
+  const credits=opening??filed?.closing;
+  const adjusted=["cgst","sgst","igst"].map((key,i)=>{
+    let amount=[inCgst,inSgst,inIgst][i].plus(credits?.[key]??0);
+    for(const p of papers.filter(p=>p.kind==="ADJUST")){
+      const v=p.payload as any;
+      if(v.type==="ITC reversal")amount=amount.minus(v[key]);
+      if(v.type==="ITC reclaim")amount=amount.plus(v[key]);
+    }
+    return amount;
+  });
   // Net Tax Payable
   const [netCgstPayable, netSgstPayable, netIgstPayable] = offsetTax(
     [outCgst, outSgst, outIgst],
-    [inCgst, inSgst, inIgst],
+    adjusted,
   );
   const totalNetPayable = [netCgstPayable, netSgstPayable, netIgstPayable].reduce(
     (sum, v) => (v.gt(0) ? sum.plus(v) : sum),
@@ -636,6 +606,7 @@ export async function getGstr3bSummary(startDate?: Date | string, endDate?: Date
   return {
     periodStart: start,
     periodEnd: end,
+    openingCredits:credits??null,adjustedCredits:adjusted,
     outwardSupplies: {
       taxableValue: outTaxable,
       cgstAmount: outCgst,

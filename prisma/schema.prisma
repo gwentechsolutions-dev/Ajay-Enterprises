@@ -74,6 +74,8 @@ model RolePermission {
 // ------------------------------------------------------------------------------
 
 model CompanyProfile {
+  testingMode Boolean @default(true)
+  testingRules Json?
   id                   String    @id @default(uuid()) @db.Uuid
   legalName            String    @default("AJAY ENTERPRISES")
   tradeName            String    @default("AJAY ENTERPRISES")
@@ -3326,4 +3328,16 @@ model DemoDataRecord {
   @@unique([tableName, recordId])
   @@index([demoRunId])
   @@index([tableName])
+}
+
+// Append-only GST working papers. Each revision retains its actor and source period.
+model GstRecord {
+  id String @id @db.Uuid
+  kind String
+  period String
+  registration String
+  actorId String @db.Uuid
+  createdAt DateTime @default(now())
+  payload Json
+  @@index([registration,kind,period,createdAt])
 }

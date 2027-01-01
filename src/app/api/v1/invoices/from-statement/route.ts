@@ -1,3 +1,4 @@
+import {invoicePolicy} from "@/lib/accounting/gst-policy";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -8,9 +9,6 @@ import { generateRentalInvoiceFromStatementSchema } from "@/lib/schemas/accounti
 import {
   calculateGst,
   calculateRoundOff,
-  resolvePlaceOfSupply,
-  resolveApplicableGstRate,
-  validateAndResolveHsnSac,
 } from "@/lib/accounting/gst-engine";
 import { postJournalEntry } from "@/lib/accounting/ledger";
 import { getSystemAccount } from "@/lib/accounting/chart-of-accounts";
@@ -106,33 +104,20 @@ export async function POST(req: NextRequest) {
       : new Date(invoiceDate.getTime() + 15 * 24 * 60 * 60 * 1000); // 15 days default
     const fiscalYear = getCurrentFiscalYear(invoiceDate);
 
-    // Determine Place of Supply using actual construction site location / recipient rules
-    const posResult = resolvePlaceOfSupply({
-      siteStateCode: statement.customerSite?.stateCode,
-      customerStateCode: statement.customer.stateCode,
-      customerGstin: statement.customer.gstin,
-    });
-    const placeOfSupply = posResult.placeOfSupply;
-    const isInterState = posResult.isInterState;
-
-    const isBillOfSupply = taxTreatment === "BILL_OF_SUPPLY";
-
-    // Resolve applicable GST rates and confirmed HSN/SAC classifications (0% if Bill of Supply / Non-GST)
-    const rentalGstRate = isBillOfSupply
-      ? new Prisma.Decimal(0)
-      : await resolveApplicableGstRate({ category: "RENTAL", transactionDate: invoiceDate });
-    const repairGstRate = isBillOfSupply
-      ? new Prisma.Decimal(0)
-      : await resolveApplicableGstRate({ category: "REPAIR", transactionDate: invoiceDate });
-    const replacementGstRate = isBillOfSupply
-      ? new Prisma.Decimal(0)
-      : await resolveApplicableGstRate({ category: "EQUIPMENT_SUPPLY", transactionDate: invoiceDate });
-
-    const rentalHsn = validateAndResolveHsnSac("9973");
-    const damageHsn = validateAndResolveHsnSac("9987");
-    const missingHsn = validateAndResolveHsnSac("7308");
-
-    // 1. Build line items from Statement Items (SAC 9973 for equipment rental)
+    const isBillOfSupply=taxTreatment==="BILL_OF_SUPPLY";
+    const categories=["RENTAL"];
+    if(statement.totalDamageCharges.gt(0))categories.push("DAMAGE_CHARGE");
+    if(statement.totalMissingCharges.gt(0))categories.push("MISSING_CHARGE");
+    if(reqTransport && Number(reqTransport)>0)categories.push("TRANSPORT");
+    const posResult=await invoicePolicy(invoiceDate,statement.customer,statement.customerSite?[statement.customerSite.stateCode]:statement.items.map(i=>i.customerSite.stateCode),categories,isBillOfSupply);
+    const {placeOfSupply,isInterState,supplierStateCode}=posResult;
+    const rule=(category:string)=>posResult.rules.find(r=>r.category===category);
+    const rentalHsn=rule("RENTAL")!;
+    const rentalGstRate=new Prisma.Decimal(rentalHsn.rate);
+    const damageHsn=rule("DAMAGE_CHARGE");
+    const missingHsn=rule("MISSING_CHARGE");
+    const repairGstRate=new Prisma.Decimal(damageHsn?.rate??0);
+    const replacementGstRate=new Prisma.Decimal(missingHsn?.rate??0);
     let subtotal = new Prisma.Decimal(0);
     let totalCgst = new Prisma.Decimal(0);
     let totalSgst = new Prisma.Decimal(0);
@@ -141,7 +126,7 @@ export async function POST(req: NextRequest) {
 
     const invoiceItemsData = statement.items.map((it) => {
       const taxable = new Prisma.Decimal(it.rentalAmount);
-      const gst = calculateGst({
+      const gst = calculateGst({supplierStateCode,
         taxableValue: taxable,
         gstRatePercent: rentalGstRate,
         placeOfSupply,
@@ -177,7 +162,7 @@ export async function POST(req: NextRequest) {
     // 2. Add Damage Charges if present on statement (SAC 9987 Repair & Maintenance)
     const dmgCharges = new Prisma.Decimal(statement.totalDamageCharges);
     if (dmgCharges.gt(0)) {
-      const gstDmg = calculateGst({ taxableValue: dmgCharges, gstRatePercent: repairGstRate, placeOfSupply });
+      const gstDmg = calculateGst({supplierStateCode, taxableValue: dmgCharges, gstRatePercent: repairGstRate, placeOfSupply });
       subtotal = subtotal.plus(dmgCharges);
       totalCgst = totalCgst.plus(gstDmg.cgstAmount);
       totalSgst = totalSgst.plus(gstDmg.sgstAmount);
@@ -188,7 +173,7 @@ export async function POST(req: NextRequest) {
         materialVariantId: null,
         itemType: "DAMAGE_CHARGE",
         itemDescription: `Repair & Damage Charges as assessed in Statement ${statement.statementNumber}`,
-        hsnSacCode: damageHsn.code,
+        hsnSacCode: damageHsn!.code,
         quantity: new Prisma.Decimal(1),
         uom: "Job",
         unitRate: dmgCharges,
@@ -208,7 +193,7 @@ export async function POST(req: NextRequest) {
     // 3. Add Missing Material Charges if present (HSN 7308 Equipment Replacement)
     const missCharges = new Prisma.Decimal(statement.totalMissingCharges);
     if (missCharges.gt(0)) {
-      const gstMiss = calculateGst({ taxableValue: missCharges, gstRatePercent: replacementGstRate, placeOfSupply });
+      const gstMiss = calculateGst({supplierStateCode, taxableValue: missCharges, gstRatePercent: replacementGstRate, placeOfSupply });
       subtotal = subtotal.plus(missCharges);
       totalCgst = totalCgst.plus(gstMiss.cgstAmount);
       totalSgst = totalSgst.plus(gstMiss.sgstAmount);
@@ -219,7 +204,7 @@ export async function POST(req: NextRequest) {
         materialVariantId: null,
         itemType: "MISSING_CHARGE",
         itemDescription: `Replacement Value for Lost / Unreturned Material in Statement ${statement.statementNumber}`,
-        hsnSacCode: missingHsn.code,
+        hsnSacCode: missingHsn!.code,
         quantity: new Prisma.Decimal(1),
         uom: "Job",
         unitRate: missCharges,
@@ -243,15 +228,9 @@ export async function POST(req: NextRequest) {
       : new Prisma.Decimal(0);
 
     if (transportDecimal.gt(0)) {
-      const transportHsn = validateAndResolveHsnSac("9965");
-      const transportGstRate = isBillOfSupply
-        ? new Prisma.Decimal(0)
-        : await resolveApplicableGstRate({
-            category: "TRANSPORT",
-            transactionDate: invoiceDate,
-            overrideRate: 5,
-          });
-      const gstTransport = calculateGst({
+      const transportHsn=rule("TRANSPORT")!;
+      const transportGstRate=new Prisma.Decimal(transportHsn.rate);
+      const gstTransport = calculateGst({supplierStateCode,
         taxableValue: transportDecimal,
         gstRatePercent: transportGstRate,
         placeOfSupply,
@@ -332,7 +311,7 @@ export async function POST(req: NextRequest) {
             fiscalYear,
             placeOfSupply,
             isInterState,
-            customerGstin: statement.customer.gstin || null,
+            customerGstin: posResult.recipient || null,
             customerPan: statement.customer.pan || null,
             subtotal,
             taxableAmount: subtotal,
@@ -443,7 +422,7 @@ export async function POST(req: NextRequest) {
       );
 
       // Snapshot freeze with complete statutory details and rate classifications
-      const snapshotPayload = {
+      const snapshotPayload = { gstPolicy:posResult,
         frozenAt: new Date().toISOString(),
         invoiceNumber,
         statementNumber: statement.statementNumber,
@@ -510,7 +489,7 @@ export async function POST(req: NextRequest) {
         transportCharges: transportDecimal.gt(0)
           ? {
               taxableValue: transportDecimal.toString(),
-              hsnSacCode: "9965",
+              hsnSacCode: rule("TRANSPORT")!.code,
               description: transportDescription || "Transportation & Delivery Freight Charges to Site",
             }
           : null,
@@ -560,7 +539,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (error: any) {
-    const status = error.message?.startsWith("UNAUTHORIZED")
+    const status = error.message?.startsWith("GST review") ? 422 : error.message?.startsWith("UNAUTHORIZED")
       ? 401
       : error.message?.startsWith("FORBIDDEN")
       ? 403

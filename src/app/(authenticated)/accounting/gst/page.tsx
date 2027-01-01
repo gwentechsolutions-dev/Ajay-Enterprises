@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {Register,tabs} from "./register";
 import {ReportRange,ReportExport} from "../report-tools";
 import {inr} from "@/lib/accounting/report-display";
 import Link from "next/link";
@@ -19,7 +20,8 @@ import { Button } from "@/components/ui/button";
 
 export default function GstCenterPage(){return <ReportRange monthly>{(start,end)=><Report start={start} end={end}/>}</ReportRange>}
 function Report({start,end}:{start:string;end:string}){
-  const [activeTab, setActiveTab] = React.useState<"GSTR1" | "GSTR3B">("GSTR1");
+  const [activeTab, setActiveTab] = React.useState<typeof tabs[number]>("GSTR1");
+  const [register,setRegister]=React.useState<any>(null);
   const [gstData, setGstData] = React.useState<any | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
 
@@ -27,6 +29,8 @@ function Report({start,end}:{start:string;end:string}){
     setIsLoading(true);
     setGstData(null);
     try {
+      const registerRes=await fetch("/api/v1/accounting/gst-register?"+new URLSearchParams({start:start.slice(0,7),end:end.slice(0,7)}));
+      setRegister(await registerRes.json());
       const res = await fetch("/api/v1/accounting/reports/gst?"+new URLSearchParams({startDate:start,endDate:end}));
       const data = await res.json();
       if (data.success) {
@@ -40,6 +44,7 @@ function Report({start,end}:{start:string;end:string}){
   };
 
   React.useEffect(() => {
+    if(new URLSearchParams(window.location.search).has("customer"))setActiveTab("Customer statements");
     loadData();
   }, []);
 
@@ -49,7 +54,8 @@ function Report({start,end}:{start:string;end:string}){
 
   return (
     <div className="space-y-6">
-      {gstData?.canExport && <ReportExport name={activeTab+"-"+start+"-"+end} disabled={isLoading||!gstData}/> }
+
+      {register?.company?.testing&&<div data-summary className="text-center font-bold text-amber-900">TEST DOCUMENT — NOT FOR TAX USE</div>}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -88,36 +94,15 @@ function Report({start,end}:{start:string;end:string}){
       <div className="bg-amber-50 border border-amber-200 rounded-xl p-3.5 flex items-start gap-3">
         <AlertCircle className="w-5 h-5 text-amber-600 mt-0.5 shrink-0" />
         <div className="text-xs text-amber-900 leading-relaxed">
-          <span className="font-semibold">Statutory Return Preparation Mode:</span> The GSTR-1 and GSTR-3B summaries below are derived directly from posted operational invoices, Credit/Debit Notes, and purchase bills with Section 17(5) blocked credit classifications. Direct live filing or payment-offset execution requires authorized GSTN portal credentials.
+          <span className="font-semibold">Statutory Return Preparation Mode:</span> The GSTR-1 and GSTR-3B summaries below are derived directly from posted operational invoices, Credit/Debit Notes, and purchase bills with Section 17(5) blocked credit classifications. Your CA files and pays manually on the GST portal. Download the CA workbook from Overview.
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex border-b border-slate-200 gap-6">
-        <button
-          onClick={() => setActiveTab("GSTR1")}
-          className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-all ${
-            activeTab === "GSTR1"
-              ? "border-[#F26522] text-[#F26522]"
-              : "border-transparent text-slate-500 hover:text-slate-700"
-          }`}
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          GSTR-1 (Outward Supplies)
-        </button>
-        <button
-          onClick={() => setActiveTab("GSTR3B")}
-          className={`pb-3 text-sm font-semibold flex items-center gap-2 border-b-2 transition-all ${
-            activeTab === "GSTR3B"
-              ? "border-[#0B1E36] text-[#0B1E36]"
-              : "border-transparent text-slate-500 hover:text-slate-700"
-          }`}
-        >
-          <ReceiptIndianRupee className="w-4 h-4" />
-          GSTR-3B (Monthly Summary)
-        </button>
-      </div>
-
+      <nav className="flex flex-wrap gap-2 print:hidden">{tabs.map(t=><Button key={t} size="sm" variant={t===activeTab?"default":"outline"} onClick={()=>setActiveTab(t)}>{t==="GSTR1"?"GSTR-1":t==="GSTR3B"?"GSTR-3B":t}</Button>)}</nav>
+      {gstData?.canExport&&<ReportExport name={(register?.company?.testing?"TEST-":"")+activeTab+"-"+start+"-"+end} disabled={isLoading||!gstData}/>}
+      {register?.error&&<p role="alert">{register.error}</p>}
+      {gstData&&register&&!register.error&&activeTab!=="GSTR1"&&activeTab!=="GSTR3B"&&<Register tab={activeTab} start={start.slice(0,7)} end={end.slice(0,7)} data={register} gst={gstData} reload={loadData}/>}
       {/* Tab 1: GSTR-1 */}
       {activeTab === "GSTR1" && (
         <div className="space-y-6">
@@ -157,11 +142,11 @@ function Report({start,end}:{start:string;end:string}){
 
           {/* Outward Invoices Table */}
           {gstr1 && [
-            {title:"Credit and debit notes",columns:["Note","Type","Invoice","Taxable","CGST","SGST","IGST"],rows:gstr1.creditDebitNotes?.map((n:any)=>[n.noteNumber,n.noteType,n.originalInvoiceNumber,n.taxableAmount,n.cgstAmount,n.sgstAmount,n.igstAmount])},
-            {title:"HSN / SAC summary",columns:["HSN / SAC","Quantity","Taxable","CGST","SGST","IGST"],rows:gstr1.hsnSummary?.map((n:any)=>[n.hsnSac,n.totalQty,n.taxableValue,n.cgstAmount,n.sgstAmount,n.igstAmount])}
+            {title:"Credit and debit notes",columns:["Group","Note","Type","Invoice","Taxable","CGST","SGST","IGST"],rows:gstr1.creditDebitNotes?.map((n:any)=>[n.group,n.noteNumber,n.noteType,n.originalInvoiceNumber,n.taxableAmount,n.cgstAmount,n.sgstAmount,n.igstAmount])},
+            {title:"HSN / SAC summary",columns:["Segment","Rate %","HSN / SAC","Quantity","Taxable","CGST","SGST","IGST"],rows:gstr1.hsnSummary?.map((n:any)=>[n.segment,n.rate,n.hsnSac,n.totalQty,n.taxableValue,n.cgstAmount,n.sgstAmount,n.igstAmount])}
           ].map(section=>section.rows?.length>0&&<div key={section.title} className="overflow-auto rounded-xl border bg-white p-4"><h3 className="font-semibold">{section.title}</h3><table className="w-full text-left text-xs"><thead><tr>{section.columns.map(c=><th key={c} className="p-2">{c}</th>)}</tr></thead><tbody>{section.rows.map((row:string[],i:number)=><tr key={i}>{row.map((v,k)=><td key={k} className="p-2">{v}</td>)}</tr>)}</tbody></table></div>)}
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
-            <h3 className="font-bold text-slate-800 text-sm">Table 4A / 4B: Outward Supplies (B2B & B2C)</h3>
+            <h3 className="font-bold text-slate-800 text-sm">Outward supplies by GSTR-1 category</h3>
             <div className="overflow-x-auto">
               <table className="w-full text-xs text-left">
                 <thead className="bg-slate-50 text-slate-500 uppercase border-b border-slate-200">
@@ -187,7 +172,7 @@ function Report({start,end}:{start:string;end:string}){
                   ) : (
                     gstr1.invoices.map((inv: any) => (
                       <tr key={inv.id} className="hover:bg-slate-50">
-                        <td className="p-2.5 font-bold font-mono text-[#0B1E36]">{inv.invoiceNumber}</td>
+                        <td className="p-2.5 font-bold font-mono text-[#0B1E36]">{inv.invoiceNumber}<div className="font-sans font-normal text-slate-600">{inv.group}</div></td>
                         <td className="p-2.5 text-slate-600">
                           {new Date(inv.invoiceDate).toLocaleDateString("en-IN")}
                         </td>

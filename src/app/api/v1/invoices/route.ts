@@ -1,3 +1,4 @@
+import {invoicePolicy} from "@/lib/accounting/gst-policy";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json({ success: true, data: invoices });
   } catch (error: any) {
-    const status = error.message?.startsWith("UNAUTHORIZED") ? 401 : error.message?.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error.message?.startsWith("GST review") ? 422 : error.message?.startsWith("UNAUTHORIZED") ? 401 : error.message?.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }
@@ -68,14 +69,20 @@ export async function POST(req: NextRequest) {
     const dueDate = new Date(input.dueDate);
     const fiscalYear = getCurrentFiscalYear(invoiceDate);
 
-    // Compute GST breakdowns for each item
+    const customer=await db.customer.findUniqueOrThrow({where:{id:input.customerId}});
+    const site=input.customerSiteId?await db.customerSite.findFirstOrThrow({where:{id:input.customerSiteId,customerId:customer.id}}):null;
+    const policy=await invoicePolicy(invoiceDate,customer,site?[site.stateCode]:[],input.items.map(i=>i.itemType),false);
+    if(input.customerGstin && input.customerGstin!==policy.recipient)throw Error("GST review required: customer GSTIN differs from master");
+    if(body.placeOfSupply&&body.placeOfSupply!==policy.placeOfSupply)throw Error("GST review required: place of supply differs from approved rule");
     let subtotal = new Prisma.Decimal(0);
     let totalCgst = new Prisma.Decimal(0);
     let totalSgst = new Prisma.Decimal(0);
     let totalIgst = new Prisma.Decimal(0);
     let totalTax = new Prisma.Decimal(0);
 
-    const processedItems = input.items.map((it) => {
+    const processedItems = input.items.map((it,index) => {
+ const rule=policy.rules.find(r=>r.category===it.itemType)!;
+ if((body.items[index].gstRatePercent!=null&&!new Prisma.Decimal(rule.rate).eq(body.items[index].gstRatePercent))||(body.items[index].hsnSacCode&&it.hsnSacCode!==rule.code))throw Error("GST review required: line differs from approved master");
       const lineQty = new Prisma.Decimal(it.quantity);
       const lineRate = new Prisma.Decimal(it.unitRate);
       const discount = new Prisma.Decimal(it.discountAmount || 0);
@@ -83,8 +90,8 @@ export async function POST(req: NextRequest) {
 
       const gst = calculateGst({
         taxableValue: taxable,
-        gstRatePercent: it.gstRatePercent,
-        placeOfSupply: input.placeOfSupply,
+        gstRatePercent: new Prisma.Decimal(rule.rate),supplierStateCode:policy.supplierStateCode,
+        placeOfSupply: policy.placeOfSupply,
       });
 
       subtotal = subtotal.plus(taxable);
@@ -97,7 +104,7 @@ export async function POST(req: NextRequest) {
         materialVariantId: it.materialVariantId || null,
         itemType: it.itemType || "SALES",
         itemDescription: it.itemDescription,
-        hsnSacCode: it.hsnSacCode || "7308",
+        hsnSacCode: rule.code,
         quantity: lineQty,
         uom: it.uom || "Nos.",
         unitRate: lineRate,
@@ -147,9 +154,9 @@ export async function POST(req: NextRequest) {
             invoiceDate,
             dueDate,
             fiscalYear,
-            placeOfSupply: input.placeOfSupply,
-            isInterState: input.placeOfSupply !== "33",
-            customerGstin: input.customerGstin || null,
+            placeOfSupply: policy.placeOfSupply,
+            isInterState: policy.isInterState,
+            customerGstin: policy.recipient || null,
             customerPan: input.customerPan || null,
             billingAddress: input.billingAddress || null,
             shippingAddress: input.shippingAddress || null,
@@ -274,7 +281,7 @@ export async function POST(req: NextRequest) {
       );
 
       // Link journal to invoice and freeze snapshot
-      const snapshotPayload = {
+      const snapshotPayload = {gstPolicy:policy,taxTreatment:"TAX_INVOICE",
         frozenAt: new Date().toISOString(),
         invoiceNumber,
         grandTotal: roundedTotal.toString(),
@@ -304,7 +311,7 @@ export async function POST(req: NextRequest) {
       { status: 201 }
     );
   } catch (error: any) {
-    const status = error.message?.startsWith("UNAUTHORIZED") ? 401 : error.message?.startsWith("FORBIDDEN") ? 403 : 500;
+    const status = error.message?.startsWith("GST review") ? 422 : error.message?.startsWith("UNAUTHORIZED") ? 401 : error.message?.startsWith("FORBIDDEN") ? 403 : 500;
     return NextResponse.json({ success: false, error: { message: error.message } }, { status });
   }
 }

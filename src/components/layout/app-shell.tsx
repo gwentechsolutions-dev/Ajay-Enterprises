@@ -57,6 +57,7 @@ export function AppShell({ user, children }: AppShellProps) {
             <Topbar user={user} onMenuToggle={() => setMobileOpen(true)} />
           </div>
 
+          {user.testingMode&&<div data-summary className="bg-amber-100 text-center py-1 px-3 text-xs font-semibold text-amber-950">Testing Mode · Test documents only · Not for tax use</div>}
           {/* Page Main Content */}
           <main
             className={cn(

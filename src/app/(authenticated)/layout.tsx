@@ -1,3 +1,4 @@
+import {isTesting} from "@/lib/testing-mode";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
@@ -23,5 +24,5 @@ export default async function AuthenticatedLayout({
     redirect(getDefaultPortalForRole(session.role));
   }
 
-  return <AppShell user={session}>{children}</AppShell>;
+  return <AppShell user={{...session,testingMode:await isTesting()}}>{children}</AppShell>;
 }

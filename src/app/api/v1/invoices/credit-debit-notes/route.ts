@@ -1,3 +1,4 @@
+import {companyInfo} from "@/lib/accounting/gst-policy";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -61,7 +62,7 @@ export async function POST(req: NextRequest) {
     };
 
     const invoice = await db.invoice.findUnique({
-      where: { id: input.invoiceId },
+      where: { id: input.invoiceId },include:{items:true},
     });
 
     if (!invoice) {
@@ -71,11 +72,16 @@ export async function POST(req: NextRequest) {
     const noteDate = input.noteDate ? new Date(input.noteDate) : new Date();
     const fiscalYear = getCurrentFiscalYear(noteDate);
 
+    const issuer=await companyInfo();
+    const policy=(invoice.snapshotPayload as any)?.gstPolicy;
+    const candidates=invoice.items.filter(i=>(input.gstRatePercent==null||i.gstRatePercent.eq(input.gstRatePercent))&&(!input.hsnSacCode||i.hsnSacCode===input.hsnSacCode));
+    const original=new Set(candidates.map(i=>i.hsnSacCode+"|"+i.gstRatePercent)).size===1?candidates[0]:undefined;
+    if(issuer.staging||(!issuer.testing&&issuer.missing.length)||!original||(policy&&!issuer.testing&&(policy.testing||policy.issuer.gstin!==issuer.gstin)))return NextResponse.json({success:false,error:{message:"Verify company GST registration and select the original invoice classification and rate."}},{status:422});
     // Compute GST on adjustment amount
     const gst = calculateGst({
       taxableValue: input.taxableAmount,
-      gstRatePercent: input.gstRatePercent,
-      placeOfSupply: invoice.placeOfSupply,
+      gstRatePercent: original.gstRatePercent,
+      placeOfSupply: invoice.placeOfSupply,supplierStateCode:issuer.code,
     });
 
     const prefix = input.noteType === "CREDIT_NOTE" ? "CREDIT_NOTE" : "DEBIT_NOTE";
@@ -103,7 +109,7 @@ export async function POST(req: NextRequest) {
             create: [
               {
                 description: input.description,
-                hsnSacCode: input.hsnSacCode || "9973",
+                hsnSacCode: original.hsnSacCode,
                 taxableValue: gst.taxableValue,
                 gstRatePercent: gst.gstRatePercent,
                 cgstAmount: gst.cgstAmount,

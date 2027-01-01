@@ -406,6 +406,7 @@ export default function CustomerDetailPage() {
       {/* Top Breadcrumb & Actions */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex items-center gap-3">
+        <Link className="inline-flex mr-2 text-xs font-semibold text-[#0B1E36]" href={"/accounting/gst?customer="+id}>GST statement</Link>
           <Link href="/customers">
             <Button variant="outline" size="sm" className="h-8 w-8 p-0 rounded-lg">
               <ArrowLeft className="h-4 w-4" />

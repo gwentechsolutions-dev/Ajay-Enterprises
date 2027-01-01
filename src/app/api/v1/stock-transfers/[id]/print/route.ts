@@ -1,3 +1,4 @@
+import {markDocument} from "@/lib/testing-mode";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
@@ -70,7 +71,7 @@ export async function GET(
       documentUrl: `${origin}/slips/stock-transfers/${stn.id}`,
     });
 
-    return new NextResponse(html, {
+    return new NextResponse(await markDocument(html), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "X-Robots-Tag": "all, index, follow, max-image-preview:large",

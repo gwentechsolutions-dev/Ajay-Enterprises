@@ -24,10 +24,8 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, canExport, data });
     }
 
-    const [gstr1, gstr3b] = await Promise.all([
-      getGstr1Summary(startDate, endDate),
-      getGstr3bSummary(startDate, endDate),
-    ]);
+    const gstr1=await getGstr1Summary(startDate,endDate);
+    const gstr3b=await getGstr3bSummary(startDate,endDate,gstr1);
 
     return NextResponse.json({ success: true, canExport, data: { gstr1, gstr3b } });
   } catch (error: any) {

@@ -1,4 +1,7 @@
 "use client";
+import {Decimal} from "@prisma/client/runtime/index-browser"
+import {INDIAN_STATES} from "@/lib/constants/geo-locations"
+import {SearchableCombobox} from "@/components/ui/searchable-combobox"
 
 import * as React from "react";
 import {
@@ -51,18 +54,20 @@ export default function PurchaseBillsPage() {
     d.setDate(d.getDate() + 30);
     return d.toISOString().split("T")[0];
   });
-  const [itcEligibility, setItcEligibility] = React.useState("ELIGIBLE");
+  const [itcEligibility, setItcEligibility] = React.useState("");
+const [placeOfSupply,setPlace]=React.useState("");
+const [supplierInvoiceDate,setInvoiceDate]=React.useState("");
   const [tdsDeducted, setTdsDeducted] = React.useState("0");
   const [notes, setNotes] = React.useState("");
   const [items, setItems] = React.useState<any[]>([
     {
       materialVariantId: "",
       itemDescription: "",
-      hsnCode: "7308",
+      hsnCode: "",
       quantity: 1,
       uom: "Nos.",
       unitPrice: 0,
-      gstRatePercent: 18,
+      gstRatePercent: "",
     },
   ]);
   const [isSubmitting, setIsSubmitting] = React.useState(false);
@@ -106,11 +111,11 @@ export default function PurchaseBillsPage() {
       {
         materialVariantId: "",
         itemDescription: "",
-        hsnCode: "7308",
+        hsnCode: "",
         quantity: 1,
         uom: "Nos.",
         unitPrice: 0,
-        gstRatePercent: 18,
+        gstRatePercent: "",
       },
     ]);
   };
@@ -134,21 +139,23 @@ export default function PurchaseBillsPage() {
     setItems(updated);
   };
 
-  const calculatePreview = () => {
-    let subtotal = 0;
-    let totalTax = 0;
-    items.forEach((it) => {
-      const taxable = Number(it.quantity || 0) * Number(it.unitPrice || 0);
-      const tax = taxable * (Number(it.gstRatePercent || 0) / 100);
-      subtotal += taxable;
-      totalTax += tax;
-    });
-    const grandTotal = subtotal + totalTax - Number(tdsDeducted || 0);
-    return { subtotal, totalTax, grandTotal };
-  };
-
+  const supplier=suppliers.find(s=>s.id===supplierId)
+  const inter=(supplier?.gstin?.slice(0,2)||supplier?.stateCode)!==placeOfSupply
+  const amounts=(it:any)=>{
+    const taxable=new Decimal(it.quantity||0).times(it.unitPrice||0).toDecimalPlaces(2)
+    const tax=taxable.times(it.gstRatePercent||0).div(inter?100:200).toDecimalPlaces(2).times(inter?1:2)
+    return {taxable,tax,total:taxable.plus(tax)}
+  }
+  const calculatePreview=()=>{
+    const lines=items.map(amounts)
+    const subtotal=lines.reduce((sum,l)=>sum.plus(l.taxable),new Decimal(0))
+    const totalTax=lines.reduce((sum,l)=>sum.plus(l.tax),new Decimal(0))
+    const withheld=subtotal.times(tdsDeducted||0).div(100).round()
+    return {subtotal,totalTax,withheld,grandTotal:subtotal.plus(totalTax).minus(withheld)}
+  }
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if(!placeOfSupply||!itcEligibility||!supplierInvoiceDate){setErrorMsg("Enter supplier invoice date, place of supply and credit classification");return}
     if (!supplierId || !supplierInvoiceNumber) {
       setErrorMsg("Supplier and Supplier Bill Number are required");
       return;
@@ -158,19 +165,19 @@ export default function PurchaseBillsPage() {
     try {
       const payload = {
         supplierId,
-        supplierInvoiceNumber,
+        supplierInvoiceNumber,supplierInvoiceDate,placeOfSupply,
         billDate,
         dueDate,
         itcEligibility,
-        tdsDeducted: Number(tdsDeducted || 0),
-        notes: notes || undefined,
+        tdsPercent: Number(tdsDeducted || 0),
+        remarks: notes || undefined,
         items: items.map((it) => ({
           materialVariantId: it.materialVariantId || undefined,
-          itemDescription: it.itemDescription || "Materials / Centering Equipment Supply",
-          hsnCode: it.hsnCode || "7308",
+          description: it.itemDescription || "Materials / Centering Equipment Supply",
+          hsnSacCode: it.hsnCode,
           quantity: Number(it.quantity),
           uom: it.uom,
-          unitPrice: Number(it.unitPrice),
+          unitRate: Number(it.unitPrice),
           gstRatePercent: Number(it.gstRatePercent),
         })),
       };
@@ -197,17 +204,17 @@ export default function PurchaseBillsPage() {
   const resetForm = () => {
     setSupplierId("");
     setSupplierInvoiceNumber("");
-    setTdsDeducted("0");
+    setTdsDeducted("0"); setInvoiceDate("");setPlace("");setItcEligibility("");
     setNotes("");
     setItems([
       {
         materialVariantId: "",
         itemDescription: "",
-        hsnCode: "7308",
+        hsnCode: "",
         quantity: 1,
         uom: "Nos.",
         unitPrice: 0,
-        gstRatePercent: 18,
+        gstRatePercent: "",
       },
     ]);
   };
@@ -372,7 +379,7 @@ export default function PurchaseBillsPage() {
                     <td className="px-4 py-3 text-center">
                       <span
                         className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold ${
-                          b.itcEligibility === "ELIGIBLE"
+                          ["INPUT_GOODS","INPUT_SERVICES","CAPITAL_GOODS","ELIGIBLE"].includes(b.itcEligibility)
                             ? "bg-emerald-100 text-emerald-800"
                             : "bg-slate-100 text-slate-600"
                         }`}
@@ -436,19 +443,9 @@ export default function PurchaseBillsPage() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <Label className="text-xs font-medium text-slate-700">Supplier *</Label>
-                <select
-                  value={supplierId}
-                  onChange={(e) => setSupplierId(e.target.value)}
-                  required
-                  className="w-full mt-1 h-10 px-3 text-sm bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-[#0B1E36]"
-                >
-                  <option value="">-- Select Supplier --</option>
-                  {suppliers.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.supplierCode})
-                    </option>
-                  ))}
-                </select>
+                <SearchableCombobox options={suppliers.map(s=>({value:s.id,label:s.name+" ("+s.supplierCode+")"}))} value={supplierId} onChange={setSupplierId} placeholder="Choose supplier"/>
+              </div><div><Label>Supplier invoice date *</Label><Input type="date" required value={supplierInvoiceDate} onChange={e=>setInvoiceDate(e.target.value)}/></div>
+              <div><Label>Place of supply *</Label><SearchableCombobox options={INDIAN_STATES.map(v=>({value:v.code,label:v.code+" "+v.name}))} value={placeOfSupply} onChange={setPlace} placeholder="State on supplier invoice"/>
               </div>
 
               <div>
@@ -486,19 +483,11 @@ export default function PurchaseBillsPage() {
 
               <div>
                 <Label className="text-xs font-medium text-slate-700">ITC Eligibility</Label>
-                <select
-                  value={itcEligibility}
-                  onChange={(e) => setItcEligibility(e.target.value)}
-                  className="w-full mt-1 h-10 px-3 text-sm bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-[#0B1E36]"
-                >
-                  <option value="ELIGIBLE">Eligible for Input Tax Credit</option>
-                  <option value="INELIGIBLE">Ineligible</option>
-                  <option value="BLOCKED">Blocked Credit (Sec 17(5))</option>
-                </select>
+                <SearchableCombobox options={["INPUT_GOODS","INPUT_SERVICES","CAPITAL_GOODS","BLOCKED","INELIGIBLE_SEC_17_5"].map(value=>({value,label:value.replaceAll("_"," ")}))} value={itcEligibility} onChange={setItcEligibility} placeholder="Choose ITC treatment"/>
               </div>
 
               <div>
-                <Label className="text-xs font-medium text-slate-700">TDS Deducted (₹)</Label>
+                <Label className="text-xs font-medium text-slate-700">TDS rate (%)</Label>
                 <Input
                   type="number"
                   step="0.01"
@@ -541,25 +530,12 @@ export default function PurchaseBillsPage() {
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {items.map((it, idx) => {
-                      const lineTaxable = Number(it.quantity || 0) * Number(it.unitPrice || 0);
-                      const lineTax = lineTaxable * (Number(it.gstRatePercent || 0) / 100);
-                      const lineTotal = lineTaxable + lineTax;
+                      const lineTotal=amounts(it).total;
 
                       return (
                         <tr key={idx}>
                           <td className="p-2">
-                            <select
-                              value={it.materialVariantId}
-                              onChange={(e) => handleItemChange(idx, "materialVariantId", e.target.value)}
-                              className="w-full h-8 px-2 text-xs border border-slate-300 rounded bg-white"
-                            >
-                              <option value="">-- Custom Supply Item --</option>
-                              {materials.map((m) => (
-                                <option key={m.id} value={m.id}>
-                                  {m.name}
-                                </option>
-                              ))}
-                            </select>
+                            <SearchableCombobox options={materials.map(m=>({value:m.id,label:m.name}))} value={it.materialVariantId} onChange={v=>handleItemChange(idx,"materialVariantId",v)} placeholder="Custom supply item"/>
                             <Input
                               value={it.itemDescription}
                               onChange={(e) => handleItemChange(idx, "itemDescription", e.target.value)}
@@ -569,7 +545,7 @@ export default function PurchaseBillsPage() {
                           </td>
                           <td className="p-2">
                             <Input
-                              value={it.hsnCode}
+                              required pattern="[0-9]{4}([0-9]{2}){0,2}" value={it.hsnCode}
                               onChange={(e) => handleItemChange(idx, "hsnCode", e.target.value)}
                               className="h-8 text-xs"
                             />
@@ -595,17 +571,7 @@ export default function PurchaseBillsPage() {
                             />
                           </td>
                           <td className="p-2">
-                            <select
-                              value={it.gstRatePercent}
-                              onChange={(e) => handleItemChange(idx, "gstRatePercent", e.target.value)}
-                              className="w-full h-8 px-1 text-xs border border-slate-300 rounded bg-white"
-                            >
-                              <option value="0">0%</option>
-                              <option value="5">5%</option>
-                              <option value="12">12%</option>
-                              <option value="18">18%</option>
-                              <option value="28">28%</option>
-                            </select>
+                            <Input type="number" required aria-label="GST rate" min="0" max="100" step="0.01" value={it.gstRatePercent} onChange={e=>handleItemChange(idx,"gstRatePercent",e.target.value)}/>
                           </td>
                           <td className="p-2 text-right font-semibold">₹{lineTotal.toFixed(2)}</td>
                           <td className="p-2 text-center">
@@ -630,21 +596,21 @@ export default function PurchaseBillsPage() {
             {/* Calculations Summary */}
             <div className="bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs space-y-1 text-right">
               <div className="flex justify-between">
-                <span className="text-slate-500">Taxable Subtotal:</span>
+                <span className="text-slate-500">Taxable subtotal</span>
                 <span className="font-semibold">₹{preview.subtotal.toFixed(2)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">GST Input Tax Credit:</span>
+                <span className="text-slate-500">Supplier GST</span>
                 <span className="font-semibold">₹{preview.totalTax.toFixed(2)}</span>
               </div>
               {Number(tdsDeducted) > 0 && (
                 <div className="flex justify-between text-rose-600">
                   <span>Less: TDS Deducted:</span>
-                  <span>-₹{Number(tdsDeducted).toFixed(2)}</span>
+                  <span>-₹{preview.withheld.toFixed(2)}</span>
                 </div>
               )}
               <div className="flex justify-between border-t border-slate-200 pt-1 text-sm font-bold text-[#0B1E36]">
-                <span>Net Payable to Supplier:</span>
+                <span>Net payable to supplier</span>
                 <span>₹{preview.grandTotal.toFixed(2)}</span>
               </div>
             </div>

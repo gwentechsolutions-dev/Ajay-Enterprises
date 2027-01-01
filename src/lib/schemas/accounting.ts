@@ -103,14 +103,14 @@ export type CreateJournalEntryInput = z.infer<typeof createJournalEntrySchema>;
 
 export const invoiceItemSchema = z.object({
   materialVariantId: z.string().uuid().optional().nullable(),
-  itemType: z.enum(["RENTAL", "SALES", "SERVICE", "DAMAGE_CHARGE", "MISSING_CHARGE", "TRANSPORT", "OTHER"]).default("RENTAL"),
+  itemType: z.enum(["RENTAL", "SALES", "SERVICE", "SCRAP", "LABOUR", "DEPOSIT", "DAMAGE_CHARGE", "MISSING_CHARGE", "TRANSPORT", "OTHER"]).default("RENTAL"),
   itemDescription: z.string().min(2, "Description is required"),
-  hsnSacCode: z.string().default("9973"),
+  hsnSacCode: z.string().optional(),
   quantity: z.coerce.number().positive("Quantity must be positive"),
   uom: z.string().default("Nos."),
   unitRate: z.coerce.number().min(0, "Rate cannot be negative"),
   discountAmount: z.coerce.number().min(0).default(0),
-  gstRatePercent: z.coerce.number().min(0).max(100).default(18),
+  gstRatePercent: z.coerce.number().min(0).max(100).optional(),
 });
 
 export const createInvoiceSchema = z.object({
@@ -121,7 +121,7 @@ export const createInvoiceSchema = z.object({
   rentalStatementId: z.string().uuid().optional().nullable(),
   invoiceDate: z.string().optional(),
   dueDate: z.string().min(1, "Due date is required"),
-  placeOfSupply: z.string().length(2, "State code must be 2 digits").default("33"),
+  placeOfSupply: z.string().length(2, "State code must be 2 digits").optional(),
   customerGstin: z.string().optional().nullable(),
   customerPan: z.string().optional().nullable(),
   billingAddress: z.any().optional(),
@@ -161,8 +161,8 @@ export const createCreditDebitNoteSchema = z.object({
     "OTHER",
   ]),
   taxableAmount: z.coerce.number().positive("Taxable amount must be positive"),
-  gstRatePercent: z.coerce.number().min(0).max(100).default(18),
-  hsnSacCode: z.string().default("9973"),
+  gstRatePercent: z.coerce.number().min(0).max(100).optional(),
+  hsnSacCode: z.string().optional(),
   description: z.string().min(3, "Description is required"),
   remarks: z.string().optional().nullable(),
 });
@@ -176,11 +176,11 @@ export type CreateCreditDebitNoteInput = z.infer<typeof createCreditDebitNoteSch
 export const purchaseBillItemSchema = z.object({
   materialVariantId: z.string().uuid().optional().nullable(),
   description: z.string().min(2, "Description is required"),
-  hsnSacCode: z.string().default("7308"),
+  hsnSacCode: z.string().regex(/^\d{4}(?:\d{2}){0,2}$/),
   quantity: z.coerce.number().positive(),
   uom: z.string().default("Nos."),
   unitRate: z.coerce.number().min(0),
-  gstRatePercent: z.coerce.number().min(0).max(100).default(18),
+  gstRatePercent: z.coerce.number().min(0).max(100),
 });
 
 export const createPurchaseBillSchema = z.object({
@@ -193,7 +193,7 @@ export const createPurchaseBillSchema = z.object({
   supplierInvoiceDate: z.string().min(1, "Supplier Invoice Date is required"),
   billDate: z.string().optional(),
   dueDate: z.string().min(1, "Due date is required"),
-  placeOfSupply: z.string().length(2).default("33"),
+  placeOfSupply: z.string().regex(/^\d{2}$/),
   itcEligibility: z.enum(["INPUT_GOODS", "INPUT_SERVICES", "CAPITAL_GOODS", "INELIGIBLE_SEC_17_5", "ELIGIBLE", "BLOCKED"]).default("INPUT_GOODS"),
   itcBlockReason: z.string().optional().nullable(),
   tdsSection: z.enum(["194C", "194Q", "194I", "194J", "NONE"]).default("NONE"),

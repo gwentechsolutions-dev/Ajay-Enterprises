@@ -15,6 +15,7 @@ export function invalidateUserSessionCache(supabaseIdOrEmail?: string): void {
 }
 
 export interface SessionUser {
+  testingMode?: boolean;
   id: string;
   supabaseId?: string | null;
   userCode: string;

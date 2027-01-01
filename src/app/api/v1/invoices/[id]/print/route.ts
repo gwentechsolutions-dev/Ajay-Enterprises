@@ -1,3 +1,4 @@
+import {markDocument} from "@/lib/testing-mode";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
@@ -86,18 +87,19 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       stampBase64 = await getAssetAsBase64(defaultSignatory.stampAssetUrl);
     }
 
-    const companyName = company?.legalName || company?.tradeName || "AJAY ENTERPRISES";
-    const gstin = company?.gstin || "33AAAAA0000A1Z5";
-    const phone = company?.primaryMobile || "+91 98765 43210";
-    const email = company?.officialEmail || "billing@ajayenterprises.com";
-    const address = company?.addresses[0]
-      ? `${company.addresses[0].addressLine1}, ${company.addresses[0].city}, ${company.addresses[0].state} - ${company.addresses[0].pinCode}`
-      : "123 Industrial Estate, Chennai, Tamil Nadu - 600001";
-
+    const snap=invoice.snapshotPayload as any;
+    const policy=snap?.gstPolicy;
+    const issuer=policy?.issuer;
+    const safe=(value:string)=>String(value||"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+    const companyName=safe(issuer?.legalName||company?.legalName||company?.tradeName);
+    const gstin=safe(issuer?.gstin||company?.gstin||"Unverified");
+    const phone=safe(company?.primaryMobile||"");
+    const email=safe(company?.officialEmail||"");
+    const address=safe(issuer?.address||company?.addresses[0]?.addressLine1||"");
     const bank = company?.bankAccounts[0];
     const bankDetails = bank
       ? `Bank: ${bank.bankName} | A/C: ${bank.accountNumber} | IFSC: ${bank.ifscCode} | Branch: ${bank.branchName || ""}`
-      : "Bank: HDFC Bank | A/C: 50200012345678 | IFSC: HDFC0001234";
+      : "";
 
     const itemRows = invoice.items
       .map(
@@ -107,7 +109,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         <td style="border: 1px solid #cbd5e1; padding: 6px;">
           <strong>${it.itemDescription}</strong>
         </td>
-        <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: center;">${it.hsnSacCode}</td>
+        <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: center;">${safe(it.hsnSacCode)}<br/>${it.gstRatePercent}%</td>
         <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: right;">${Number(it.quantity).toFixed(2)} ${it.uom}</td>
         <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: right;">₹${Number(it.unitRate).toFixed(2)}</td>
         <td style="border: 1px solid #cbd5e1; padding: 6px; text-align: right;">₹${Number(it.taxableValue).toFixed(2)}</td>
@@ -127,7 +129,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     const ogImageUrl = `${origin}/images/og/og-tax-invoice.png`;
     const slipUrl = `${origin}/slips/invoices/${invoice.id}`;
 
-    const isNonGstBill = Number(invoice.totalTaxAmount) === 0;
+    const isNonGstBill = snap?.taxTreatment ? snap.taxTreatment==="BILL_OF_SUPPLY" : Number(invoice.totalTaxAmount)===0;
     const docTitle = isNonGstBill ? "Bill of Supply (Non-GST)" : "Tax Invoice";
 
     const html = `<!DOCTYPE html>
@@ -135,20 +137,20 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${docTitle} - ${invoice.invoiceNumber} | AJAY ENTERPRISES</title>
+  <title>${docTitle} - ${invoice.invoiceNumber} | ${companyName}</title>
 
   <!-- Open Graph / WhatsApp Social Preview Metadata -->
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="AJAY ENTERPRISES · INVENTRA ERP">
+  <meta property="og:site_name" content="${companyName} · INVENTRA ERP">
   <meta property="og:url" content="${slipUrl}">
   <meta property="og:title" content="${docTitle} • ${invoice.invoiceNumber}">
-  <meta property="og:description" content="Official Tax Invoice for ${invoice.customer?.name || "Customer"}${invoice.customerSite?.siteName ? ` (${invoice.customerSite.siteName})` : ""} • Total: Rs. ${grandTotalFormatted} — AJAY ENTERPRISES">
+  <meta property="og:description" content="Official Tax Invoice for ${invoice.customer?.name || "Customer"}${invoice.customerSite?.siteName ? ` (${invoice.customerSite.siteName})` : ""} • Total: Rs. ${grandTotalFormatted} — ${companyName}">
   <meta property="og:image" content="${ogImageUrl}">
   <meta property="og:image:secure_url" content="${ogImageUrl}">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Tax Invoice ${invoice.invoiceNumber} - AJAY ENTERPRISES">
+  <meta property="og:image:alt" content="Tax Invoice ${invoice.invoiceNumber} - ${companyName}">
   <meta property="og:locale" content="en_IN">
 
   <!-- WhatsApp & Social Media Crawler Signals -->
@@ -158,7 +160,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Tax Invoice • ${invoice.invoiceNumber}">
-  <meta name="twitter:description" content="Official Tax Invoice for ${invoice.customer?.name || "Customer"} — AJAY ENTERPRISES">
+  <meta name="twitter:description" content="Official Tax Invoice for ${invoice.customer?.name || "Customer"} — ${companyName}">
   <meta name="twitter:image" content="${ogImageUrl}">
   <style>
     @page { size: A4 portrait; margin: 10mm 12mm; }
@@ -207,6 +209,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   </style>
 </head>
 <body>
+${!issuer?"<strong>Legacy copy · verify supplier details before tax use</strong>":""}
+${policy?.eInvoiceReview&&!invoice.irn?"<strong>Pending IRN review · do not issue as a final e-invoice</strong>":""}
+<p>Reverse charge: ${policy?.reverseCharge?"Yes":policy?"No":"Verify"}</p>
 
   <!-- Screen Top Bar with Print Controls (Completely Hidden on Print / PDF export) -->
   <div class="no-print" style="position: sticky; top: 0; background: #0B1E36; color: white; padding: 10px 24px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,0.25); z-index: 9999; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
@@ -233,7 +238,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       <h1 style="margin: 0; font-size: 20px; color: #0B1E36; font-weight: 800;">${companyName}</h1>
       <p style="margin: 2px 0; font-size: 11px; color: #64748b;">Construction Centering Material Rental & Formwork Equipment</p>
       <p style="margin: 2px 0;">${address}</p>
-      <p style="margin: 2px 0;"><strong>GSTIN:</strong> ${gstin} | <strong>State:</strong> Tamil Nadu (33)</p>
+      <p style="margin: 2px 0;"><strong>GSTIN:</strong> ${gstin} | <strong>State:</strong> ${safe(issuer?.state||company?.gstState)} (${safe(issuer?.code||company?.gstStateCode)})</p>
       <p style="margin: 2px 0;"><strong>Phone:</strong> ${phone} | <strong>Email:</strong> ${email}</p>
     </div>
     <div style="text-align: right;">
@@ -251,9 +256,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   <div style="display: flex; justify-content: space-between; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; margin-bottom: 12px; background: #fdfdfd;">
     <div style="width: 48%;">
       <h3 style="margin: 0 0 4px 0; font-size: 11px; color: #64748b; text-transform: uppercase;">Billed To:</h3>
-      <p style="margin: 0; font-size: 13px; font-weight: bold;">${invoice.customer.name}</p>
+      <p style="margin: 0; font-size: 13px; font-weight: bold;">${safe(policy?.recipientName||invoice.customer.name)}</p>
       <p style="margin: 2px 0;"><strong>Code:</strong> ${invoice.customer.customerCode}</p>
-      <p style="margin: 2px 0;">${invoice.customer.billingAddress || ""}, ${invoice.customer.state || ""}</p>
+      <p style="margin: 2px 0;">${safe(policy?.recipientAddress||invoice.customer.billingAddress)}, ${invoice.customer.state || ""}</p>
       <p style="margin: 2px 0;"><strong>GSTIN:</strong> ${invoice.customerGstin || "Unregistered"}</p>
       <p style="margin: 2px 0;"><strong>PAN:</strong> ${invoice.customerPan || "N/A"}</p>
     </div>
@@ -326,7 +331,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 </body>
 </html>`;
 
-    return new NextResponse(html, {
+    return new NextResponse(await markDocument(html,policy?.testing===true), {
       status: 200,
       headers: {
         "Content-Type": "text/html; charset=utf-8",

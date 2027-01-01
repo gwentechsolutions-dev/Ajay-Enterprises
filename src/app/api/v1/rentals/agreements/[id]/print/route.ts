@@ -1,3 +1,4 @@
+import {markDocument} from "@/lib/testing-mode";
 import { NextRequest, NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
@@ -23,7 +24,7 @@ export async function GET(
 
     const html = await generateAgreementHTML(id, origin);
 
-    return new Response(html, {
+    return new Response(await markDocument(html), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "X-Robots-Tag": "all, index, follow, max-image-preview:large",

@@ -1,3 +1,4 @@
+import {markDocument} from "@/lib/testing-mode";
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
@@ -82,7 +83,7 @@ export async function GET(
     const printData = await buildEWayBillPrintData(ewb, company);
     const html = generateEWayBillHTML(printData, origin);
 
-    return new Response(html, {
+    return new Response(await markDocument(html), {
       headers: {
         "Content-Type": "text/html; charset=utf-8",
         "X-Robots-Tag": "all, index, follow, max-image-preview:large",

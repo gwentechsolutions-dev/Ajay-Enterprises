@@ -1,3 +1,5 @@
+import {INDIAN_STATES} from "@/lib/constants/geo-locations";
+import {validId} from "@/lib/accounting/gst-policy";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
@@ -91,6 +93,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: { message: "Supplier not found" } }, { status: 404 });
     }
 
+    if((supplier.gstin&&!validId(supplier.gstin))||![input.placeOfSupply,supplier.gstin?.slice(0,2)||supplier.stateCode].every(code=>INDIAN_STATES.some(v=>v.code===code)))return NextResponse.json({success:false,error:{message:"Check supplier GSTIN, supplier state and place of supply."}},{status:422})
     const billDate = input.billDate ? new Date(input.billDate) : new Date();
     const dueDate = new Date(input.dueDate);
     const supplierInvoiceDate = new Date(input.supplierInvoiceDate);
@@ -106,12 +109,12 @@ export async function POST(req: NextRequest) {
     const processedItems = input.items.map((it) => {
       const lineQty = new Prisma.Decimal(it.quantity);
       const lineRate = new Prisma.Decimal(it.unitRate);
-      const taxable = lineQty.times(lineRate);
+      const taxable = lineQty.times(lineRate).toDecimalPlaces(2);
 
       const gst = calculateGst({
         taxableValue: taxable,
         gstRatePercent: it.gstRatePercent,
-        placeOfSupply: input.placeOfSupply,
+        placeOfSupply: input.placeOfSupply,supplierStateCode:supplier.gstin?.slice(0,2)||supplier.stateCode,
       });
 
       subtotal = subtotal.plus(taxable);
@@ -123,7 +126,7 @@ export async function POST(req: NextRequest) {
       return {
         materialVariantId: it.materialVariantId || null,
         description: it.description,
-        hsnSacCode: it.hsnSacCode || "7308",
+        hsnSacCode: it.hsnSacCode,
         quantity: lineQty,
         uom: it.uom || "Nos.",
         unitRate: lineRate,
@@ -159,7 +162,7 @@ export async function POST(req: NextRequest) {
           fiscalYear,
           supplierGstin: supplier.gstin || null,
           placeOfSupply: input.placeOfSupply,
-          isInterState: input.placeOfSupply !== "33",
+          isInterState: input.placeOfSupply !== (supplier.gstin?.slice(0,2)||supplier.stateCode),
           itcEligibility: input.itcEligibility,
           taxableAmount: subtotal,
           cgstAmount: totalCgst,

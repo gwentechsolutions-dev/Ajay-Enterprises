@@ -89,13 +89,7 @@ export default function InvoicesPage() {
       return;
     }
 
-    // Auto-detect tax treatment based on customer GST registration status
-    if (st.customer?.gstStatus === "UNREGISTERED" || !st.customer?.gstin) {
-      setTaxTreatment("BILL_OF_SUPPLY");
-    } else {
-      setTaxTreatment("TAX_INVOICE");
-    }
-
+    setTaxTreatment("TAX_INVOICE");
     let isMounted = true;
     setLoadingUnbilledDns(true);
 
@@ -270,8 +264,8 @@ export default function InvoicesPage() {
     const matchesType = typeFilter === "ALL" || inv.invoiceType === typeFilter;
     const matchesTax =
       taxFilter === "ALL" ||
-      (taxFilter === "GST" && Number(inv.totalTaxAmount ?? inv.totalTax ?? 0) > 0) ||
-      (taxFilter === "NON_GST" && Number(inv.totalTaxAmount ?? inv.totalTax ?? 0) === 0);
+      (taxFilter === "GST" && !inv.snapshotPayload?.isBillOfSupply) ||
+      (taxFilter === "NON_GST" && inv.snapshotPayload?.isBillOfSupply);
 
     return matchesSearch && matchesStatus && matchesType && matchesTax;
   });
@@ -545,7 +539,7 @@ export default function InvoicesPage() {
                     <td className="px-4 py-3 text-right text-xs text-slate-600">
                       {Number(inv.totalTaxAmount ?? inv.totalTax ?? 0) === 0 ? (
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          0% Non-GST
+                          {inv.snapshotPayload?.gstPolicy?.reverseCharge?"Reverse charge":inv.snapshotPayload?.isBillOfSupply?"Bill of supply":"No tax collected"}
                         </span>
                       ) : (
                         <>
@@ -696,11 +690,11 @@ export default function InvoicesPage() {
                   <div className="flex items-center justify-between font-bold">
                     <span>Tax Invoice</span>
                     <span className="text-[10px] font-semibold text-[#F26522] bg-orange-50 px-1.5 py-0.5 rounded border border-orange-200">
-                      Standard 18% GST
+                      Configured GST rate
                     </span>
                   </div>
                   <span className="text-[11px] text-slate-500 mt-1">
-                    Adds CGST+SGST / IGST tax lines. For GST-registered clients.
+                    Use for taxable supplies, including unregistered customers.
                   </span>
                 </div>
 
@@ -720,7 +714,7 @@ export default function InvoicesPage() {
                     </span>
                   </div>
                   <span className="text-[11px] text-slate-500 mt-1">
-                    No GST added (Total = Rental). For unregistered & small vendors.
+                    Only for supplies approved for this treatment by your accountant.
                   </span>
                 </div>
               </div>
@@ -957,19 +951,19 @@ export default function InvoicesPage() {
                 )}
                 {Number(activeInvoice.cgstAmount ?? activeInvoice.totalCgst ?? 0) > 0 && (
                   <div className="flex justify-between text-slate-600">
-                    <span>CGST (9%):</span>
+                    <span>CGST:</span>
                     <span>₹{Number(activeInvoice.cgstAmount ?? activeInvoice.totalCgst ?? 0).toFixed(2)}</span>
                   </div>
                 )}
                 {Number(activeInvoice.sgstAmount ?? activeInvoice.totalSgst ?? 0) > 0 && (
                   <div className="flex justify-between text-slate-600">
-                    <span>SGST (9%):</span>
+                    <span>SGST:</span>
                     <span>₹{Number(activeInvoice.sgstAmount ?? activeInvoice.totalSgst ?? 0).toFixed(2)}</span>
                   </div>
                 )}
                 {Number(activeInvoice.igstAmount ?? activeInvoice.totalIgst ?? 0) > 0 && (
                   <div className="flex justify-between text-slate-600">
-                    <span>IGST (18%):</span>
+                    <span>IGST:</span>
                     <span>₹{Number(activeInvoice.igstAmount ?? activeInvoice.totalIgst ?? 0).toFixed(2)}</span>
                   </div>
                 )}

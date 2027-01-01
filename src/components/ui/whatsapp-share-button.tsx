@@ -36,13 +36,15 @@ export function WhatsAppShareButton({
   className = "",
   label = "WhatsApp",
 }: WhatsAppShareButtonProps) {
-  const { role, isDeliveryPerson } = useCurrentUser();
+  const { role, isDeliveryPerson,user } = useCurrentUser();
   if ((docType === "DN" || docType === "MRN") && (!role || isDeliveryPerson)) return null;
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const { url, contact } = getWhatsAppShareUrl(docType, doc, origin);
+    const share = getWhatsAppShareUrl(docType, doc, origin);
+    const {contact}=share;
+    const url=user?.testingMode?share.url.replace("text=","text="+encodeURIComponent("TEST DOCUMENT — NOT FOR TAX USE\n")):share.url;
 
     if (contact.phone) {
       toast.success(
