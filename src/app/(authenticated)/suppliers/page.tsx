@@ -133,7 +133,7 @@ export default function SuppliersPage() {
       setIsModalOpen(false);
       clearErrors();
       setForm(initialForm);
-      await fetchSuppliers();
+      await fetchSuppliers(true);
     } catch (err: any) {
       toast.error(err.message || "Failed to create supplier");
     } finally {

@@ -37,29 +37,38 @@ export function OwnerDashboardClient() {
   const [period, setPeriod] = React.useState<"THIS_MONTH" | "PREV_MONTH" | "THIS_FY" | "PREV_FY">("THIS_MONTH");
   const [isLoading, setIsLoading] = React.useState(true);
 
+  const sequence = React.useRef(0);
   const fetchDashboardData = React.useCallback(async (p: string, forceRefresh = false) => {
+    const id = ++sequence.current;
+    setIsLoading(true);
     try {
-      if (forceRefresh) {
-        setIsLoading(true);
-      }
-      const url = `/api/v1/dashboard?period=${p}${forceRefresh ? "&forceRefresh=true" : ""}`;
+      const url = "/api/v1/dashboard?period=" + p;
       const json = await fetchWithClientCache(url, {
         forceRefresh,
-        ttlMs: 60_000,
-        onBackgroundUpdate: (fresh) => setData(fresh),
+        ttlMs: 0,
+        onBackgroundUpdate: (fresh) => { if (sequence.current === id) setData(fresh); },
       });
-      if (json) {
+      if (sequence.current === id && json) {
         setData(json);
       }
     } catch (err) {
       console.error("Failed to load dashboard data", err);
     } finally {
-      setIsLoading(false);
+      if (sequence.current === id) setIsLoading(false);
     }
   }, []);
 
   React.useEffect(() => {
-    fetchDashboardData(period);
+    setData(null);
+    void fetchDashboardData(period);
+    const refresh = () => { if (!document.hidden) void fetchDashboardData(period, true); };
+    window.addEventListener("inventra:cache-invalidated", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      sequence.current++;
+      window.removeEventListener("inventra:cache-invalidated", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, [period, fetchDashboardData]);
 
   const kpis = data?.kpis;
@@ -180,7 +189,7 @@ export function OwnerDashboardClient() {
             </div>
             <div className="mt-3 flex items-baseline gap-2">
               <span className="text-2xl font-bold tracking-tight text-slate-900">
-                {isLoading ? <Skeleton className="h-7 w-32 inline-block rounded" /> : formatCurrency(kpis?.revenueThisMonth)}
+                {isLoading && !data ? <Skeleton className="h-7 w-32 inline-block rounded" /> : formatCurrency(kpis?.revenueThisMonth)}
               </span>
             </div>
             <div className="mt-2.5 pt-2.5 border-t border-slate-100 text-xs text-slate-500">
@@ -210,7 +219,7 @@ export function OwnerDashboardClient() {
             </div>
             <div className="mt-3 flex items-baseline gap-2">
               <span className="text-2xl font-bold tracking-tight text-emerald-700">
-                {isLoading ? <Skeleton className="h-7 w-32 inline-block rounded" /> : formatCurrency(kpis?.cashCollectedInPeriod)}
+                {isLoading && !data ? <Skeleton className="h-7 w-32 inline-block rounded" /> : formatCurrency(kpis?.cashCollectedInPeriod)}
               </span>
             </div>
             <div className="mt-2.5 pt-2.5 border-t border-slate-100 text-xs text-slate-500 flex items-center justify-between">
@@ -233,7 +242,7 @@ export function OwnerDashboardClient() {
             </div>
             <div className="mt-3 flex items-baseline gap-2">
               <span className="text-2xl font-bold tracking-tight text-slate-900">
-                {isLoading ? <Skeleton className="h-7 w-32 inline-block rounded" /> : formatCurrency(kpis?.customerOutstandingReceivables)}
+                {isLoading && !data ? <Skeleton className="h-7 w-32 inline-block rounded" /> : formatCurrency(kpis?.customerOutstandingReceivables)}
               </span>
             </div>
             <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
@@ -256,7 +265,7 @@ export function OwnerDashboardClient() {
             </div>
             <div className="mt-3 flex items-baseline gap-2">
               <span className={`text-2xl font-bold tracking-tight ${kpis?.isProfit ? "text-emerald-700" : "text-red-700"}`}>
-                {isLoading ? <Skeleton className="h-7 w-32 inline-block rounded" /> : formatCurrency(kpis?.netProfitInPeriod)}
+                {isLoading && !data ? <Skeleton className="h-7 w-32 inline-block rounded" /> : formatCurrency(kpis?.netProfitInPeriod)}
               </span>
               <span className={`text-[10px] px-2 py-0.5 rounded-full font-semibold border ${
                 kpis?.isProfit 

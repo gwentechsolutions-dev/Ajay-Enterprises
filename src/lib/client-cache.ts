@@ -11,8 +11,6 @@ interface CacheEntry<T> {
 
 const memoryCache = new Map<string, CacheEntry<any>>();
 const inFlightRequests = new Map<string, Promise<any>>();
-const bgRevalidating = new Set<string>();
-
 function getSessionStorageCache<T>(key: string): CacheEntry<T> | null {
   if (typeof window === "undefined") return null;
   try {
@@ -62,101 +60,71 @@ export async function fetchWithClientCache<T = any>(
     onBackgroundUpdate?: (freshData: T) => void;
   }
 ): Promise<T> {
-  const ttl = options?.ttlMs ?? 60_000; // 60 seconds default
-  const now = Date.now();
+  const cached = memoryCache.get(url) ?? getSessionStorageCache<T>(url);
+  const refresh = () => {
+    const pending = inFlightRequests.get(url);
+    if (pending && !options?.forceRefresh) return pending as Promise<T>;
 
-  // 1. Check L1 Memory Cache
-  let cached = memoryCache.get(url);
-
-  // 2. Fall back to L2 SessionStorage Cache (instant on page reload or nav)
-  if (!cached) {
-    const ss = getSessionStorageCache<T>(url);
-    if (ss) {
-      cached = ss;
-      memoryCache.set(url, ss);
-    }
-  }
-
-  if (cached && !options?.forceRefresh) {
-    const isStale = now - cached.timestamp > ttl;
-    if (isStale && !bgRevalidating.has(url)) {
-      bgRevalidating.add(url);
-      // Transparent background revalidation (bypasses browser HTTP cache)
-      const bustUrl = `${url}${url.includes("?") ? "&" : "?"}_t=${Date.now()}`;
-      fetch(bustUrl, { cache: "no-store" })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((json) => {
-          if (json?.success) {
-            const freshEntry = { data: json.data, timestamp: Date.now() };
-            memoryCache.set(url, freshEntry);
-            setSessionStorageCache(url, freshEntry);
-            options?.onBackgroundUpdate?.(json.data);
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          bgRevalidating.delete(url);
-        });
-    }
-    return cached.data as T;
-  }
-
-  // Deduplicate concurrent network requests for the same URL
-  if (!options?.forceRefresh) {
-    const existing = inFlightRequests.get(url);
-    if (existing) {
-      return existing as Promise<T>;
-    }
-  }
-
-  // Network fetch: always use no-store and bust cache when forceRefresh is requested
-  const fetchUrl = options?.forceRefresh
-    ? `${url}${url.includes("?") ? "&" : "?"}_t=${Date.now()}`
-    : url;
-
-  const requestPromise = (async () => {
-    try {
-      const res = await fetch(fetchUrl, {
-        cache: "no-store",
+    // Only the latest read may populate this key, even if a pre-save read finishes last.
+    const request: Promise<T> = fetch(url, { cache: "no-store" })
+      .then(async (res) => {
+        const json = await res.json();
+        if (inFlightRequests.get(url) !== request) {
+          return inFlightRequests.get(url) ?? memoryCache.get(url)?.data ??
+            fetchWithClientCache<T>(url, { forceRefresh: true });
+        }
+        if (!res.ok || !json.success) {
+          throw new Error(json.error?.message || "Failed to load " + url);
+        }
+        const entry = { data: json.data, timestamp: Date.now() };
+        memoryCache.set(url, entry);
+        setSessionStorageCache(url, entry);
+        return json.data;
+      })
+      .finally(() => {
+        if (inFlightRequests.get(url) === request) inFlightRequests.delete(url);
       });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        throw new Error(json.error?.message || `Request to ${url} failed`);
-      }
+    inFlightRequests.set(url, request);
+    return request;
+  };
 
-      const newEntry = { data: json.data, timestamp: Date.now() };
-      memoryCache.set(url, newEntry);
-      setSessionStorageCache(url, newEntry);
-      return json.data as T;
-    } finally {
-      inFlightRequests.delete(url);
-    }
-  })();
-
-  if (!options?.forceRefresh) {
-    inFlightRequests.set(url, requestPromise);
+  if (!cached || options?.forceRefresh) return refresh();
+  memoryCache.set(url, cached);
+  if (Date.now() - cached.timestamp >= Math.min(options?.ttlMs ?? 5000, 5000)) {
+    if (!options?.onBackgroundUpdate) return refresh();
+    void refresh().then(options.onBackgroundUpdate).catch(() => {});
   }
-
-  return requestPromise;
+  return cached.data;
 }
 
 /**
  * Invalidate cache entries matching a URL prefix (e.g. after POST/PUT/DELETE mutations).
  */
 export function invalidateClientCache(urlPrefix?: string) {
+  // Dashboard totals depend on operational and financial writes across modules.
+  const dependencies = ["/api/v1/dashboard", "/api/v1/inventory/", "/api/v1/notifications"];
+  if (urlPrefix?.startsWith("/api/v1/customers/")) dependencies.push("/api/v1/customers");
+  const affected = (key: string) => !urlPrefix || key.startsWith(urlPrefix) ||
+    dependencies.some((prefix) => key.startsWith(prefix));
+  for (const key of inFlightRequests.keys()) {
+    if (affected(key)) {
+      inFlightRequests.delete(key);
+    }
+  }
   if (!urlPrefix) {
     memoryCache.clear();
     removeSessionStorageCache();
   } else {
     for (const key of Array.from(memoryCache.keys())) {
-      if (key.startsWith(urlPrefix)) {
+      if (affected(key)) {
         memoryCache.delete(key);
       }
     }
     removeSessionStorageCache(urlPrefix);
+    dependencies.forEach(removeSessionStorageCache);
   }
 
-  // Broadcast cache invalidation across windows/tabs/components for instant live refresh
+  // Notify mounted components in this window for instant live refresh
   if (typeof window !== "undefined") {
     try {
       window.dispatchEvent(

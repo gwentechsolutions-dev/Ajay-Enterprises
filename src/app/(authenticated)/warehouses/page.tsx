@@ -191,7 +191,7 @@ export default function WarehousesPage() {
 
       toast.success(editingWarehouse ? "Warehouse updated" : "Warehouse created");
       setModalOpen(false);
-      fetchData();
+      fetchData(true);
     } catch {
       toast.error("Failed to save warehouse");
     }
@@ -216,7 +216,7 @@ export default function WarehousesPage() {
         return;
       }
       toast.success("Warehouse deleted");
-      fetchData();
+      fetchData(true);
     } catch {
       toast.error("Failed to delete warehouse");
     }

@@ -144,7 +144,8 @@ export default function CustomersPage() {
       clearErrors();
       setForm(initialFormState);
       invalidateClientCache("/api/v1/customers");
-      await fetchCustomers(true);
+      setCustomers((rows) => [data.data, ...rows.filter((row) => row.id !== data.data.id)]);
+      void fetchCustomers(true);
     } catch (err: any) {
       toast.error(err.message || "Failed to create customer");
     } finally {

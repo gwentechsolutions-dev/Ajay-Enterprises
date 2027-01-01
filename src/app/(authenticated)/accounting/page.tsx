@@ -73,7 +73,7 @@ export default function AccountingDashboardPage() {
       const data = await res.json();
       if (data.success) {
         setMessage("Default Chart of Accounts initialized successfully!");
-        await loadData();
+        await loadData(true);
       } else {
         setMessage(data.error?.message || "Failed to initialize chart of accounts");
       }

@@ -165,7 +165,7 @@ export default function MovementsPage() {
         condition: "GOOD",
         notes: "",
       });
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       toast.error(err.message);
     }
@@ -207,7 +207,7 @@ export default function MovementsPage() {
         condition: "GOOD",
         remarks: "",
       });
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       toast.error(err.message);
     }
@@ -229,7 +229,7 @@ export default function MovementsPage() {
       setIsReverseModalOpen(false);
       setSelectedMovementForReversal(null);
       setReversalReason("");
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       toast.error(err.message);
     }

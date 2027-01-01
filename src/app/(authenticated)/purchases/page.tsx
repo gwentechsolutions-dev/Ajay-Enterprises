@@ -243,7 +243,7 @@ export default function PurchasesPage() {
 
       toast.success(`Purchase Order ${data.data.poNumber} created successfully!`);
       setIsPOModalOpen(false);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -272,7 +272,7 @@ export default function PurchasesPage() {
       if (!res.ok) throw new Error(data.error?.message || "Failed to approve PO");
 
       toast.success(`Purchase Order ${poNumber} approved for receipt!`);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       toast.error(err.message);
     }
@@ -345,7 +345,7 @@ export default function PurchasesPage() {
 
       toast.success(`GRN ${data.data.grnNumber} posted! Inventory ledger updated.`);
       setIsGRNModalOpen(false);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       toast.error(err.message);
     } finally {

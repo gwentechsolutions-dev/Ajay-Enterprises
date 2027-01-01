@@ -162,7 +162,7 @@ export default function BranchesPage() {
 
       toast.success(editingBranch ? "Branch updated successfully" : "Branch created successfully");
       setModalOpen(false);
-      fetchBranches();
+      fetchBranches(true);
     } catch {
       toast.error("Failed to save branch");
     }
@@ -187,7 +187,7 @@ export default function BranchesPage() {
         return;
       }
       toast.success("Branch deleted successfully");
-      fetchBranches();
+      fetchBranches(true);
     } catch {
       toast.error("Failed to delete branch");
     }

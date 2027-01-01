@@ -175,7 +175,7 @@ export default function StockTransfersPage() {
 
       toast.success(`STN ${data.data.stnNumber} created! Ready for dispatch.`);
       setIsCreateModalOpen(false);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -202,7 +202,7 @@ export default function StockTransfersPage() {
       toast.success(`STN ${dispatchTarget.stnNumber} dispatched and in-transit!`);
       setIsDispatchModalOpen(false);
       setDispatchTarget(null);
-      await loadData();
+      await loadData(true);
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -251,7 +251,7 @@ export default function StockTransfersPage() {
 
       toast.success(`STN ${selectedSTN.stnNumber} received! Destination stock credited.`);
       setIsReceiveModalOpen(false);
-      loadData();
+      loadData(true);
     } catch (err: any) {
       toast.error(err.message);
     } finally {

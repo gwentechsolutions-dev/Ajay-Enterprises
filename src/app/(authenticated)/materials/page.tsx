@@ -123,7 +123,7 @@ export default function MaterialsPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || "Failed to seed catalogue");
       toast.success(data.message);
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -146,7 +146,7 @@ export default function MaterialsPage() {
       toast.success(`Category '${data.data.name}' created.`);
       setIsCategoryModalOpen(false);
       setCategoryForm({ categoryCode: "", name: "", description: "" });
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -169,7 +169,7 @@ export default function MaterialsPage() {
       toast.success(`Material type '${data.data.name}' created.`);
       setIsTypeModalOpen(false);
       setTypeForm({ categoryId: "", typeCode: "", name: "", description: "" });
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -210,7 +210,7 @@ export default function MaterialsPage() {
         minimumStock: "0",
         ownershipClassification: "OWNED",
       });
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -252,7 +252,7 @@ export default function MaterialsPage() {
       if (!res.ok) throw new Error(data.error?.message || "Failed to update rate");
       toast.success(data.message);
       setIsRateModalOpen(false);
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -271,7 +271,7 @@ export default function MaterialsPage() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || "Failed to update status");
       toast.success(`Variant ${variant.materialCode} marked as ${!variant.isActive ? "Active" : "Inactive"}.`);
-      await fetchData();
+      await fetchData(true);
     } catch (err: any) {
       toast.error(err.message);
     }
@@ -983,7 +983,7 @@ export default function MaterialsPage() {
       <BulkMaterialImportModal
         isOpen={isImportModalOpen}
         onClose={() => setIsImportModalOpen(false)}
-        onSuccess={fetchData}
+        onSuccess={() => fetchData(true)}
       />
     </div>
   );

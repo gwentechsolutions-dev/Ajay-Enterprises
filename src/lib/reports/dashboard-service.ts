@@ -11,24 +11,6 @@ export interface OwnerDashboardFilters {
   endDate?: string | Date;
   branchId?: string;
   warehouseId?: string;
-  forceRefresh?: boolean;
-}
-
-// In-Memory Server-Side Caching Layer (High-Performance SWR for Dashboard & Alerts)
-interface DashboardCacheEntry {
-  data: any;
-  timestamp: number;
-}
-
-const dashboardServerCache = new Map<string, DashboardCacheEntry>();
-const DASHBOARD_CACHE_TTL_MS = 20_000; // 20s fast memory cache
-
-let cachedAlerts: { data: any[]; timestamp: number } | null = null;
-const ALERTS_CACHE_TTL_MS = 30_000; // 30s fast alerts cache
-
-export function invalidateDashboardServerCache() {
-  dashboardServerCache.clear();
-  cachedAlerts = null;
 }
 
 export function resolvePeriodDates(filters?: OwnerDashboardFilters) {
@@ -74,15 +56,6 @@ export function resolvePeriodDates(filters?: OwnerDashboardFilters) {
  * Reconciles Owner Executive KPIs strictly from General Ledger and Operational Documents
  */
 export async function getOwnerDashboardData(filters?: OwnerDashboardFilters) {
-  const cacheKey = `${filters?.period || "THIS_MONTH"}_${filters?.startDate || ""}_${filters?.endDate || ""}_${filters?.warehouseId || ""}_${filters?.branchId || ""}`;
-  const nowMs = Date.now();
-  if (!filters?.forceRefresh) {
-    const cached = dashboardServerCache.get(cacheKey);
-    if (cached && nowMs - cached.timestamp < DASHBOARD_CACHE_TTL_MS) {
-      return cached.data;
-    }
-  }
-
   const now = new Date();
   const { start, end } = resolvePeriodDates(filters);
   const currentFy = getCurrentFiscalYear(now);
@@ -239,8 +212,8 @@ export async function getOwnerDashboardData(filters?: OwnerDashboardFilters) {
       take: 100,
     }),
 
-    // Business Alerts & Exceptions (cached)
-    fetchBusinessAlerts(filters?.forceRefresh),
+    // Business Alerts & Exceptions
+    fetchBusinessAlerts(),
 
     // Recent Business Activity
     fetchRecentActivity(),
@@ -339,7 +312,6 @@ export async function getOwnerDashboardData(filters?: OwnerDashboardFilters) {
     recentActivity,
   };
 
-  dashboardServerCache.set(cacheKey, { data: result, timestamp: Date.now() });
   return result;
 }
 
@@ -476,12 +448,13 @@ async function getMonthlyTrendHistory(monthsCount = 6) {
   return trends;
 }
 
-export async function fetchBusinessAlerts(forceRefresh = false) {
-  const nowMs = Date.now();
-  if (!forceRefresh && cachedAlerts && nowMs - cachedAlerts.timestamp < ALERTS_CACHE_TTL_MS) {
-    return cachedAlerts.data;
-  }
+// Share concurrent dashboard and notification queries without retaining stale results.
+let pendingAlerts: Promise<any[]> | undefined;
+export function fetchBusinessAlerts() {
+  return pendingAlerts ??= loadBusinessAlerts().finally(() => { pendingAlerts = undefined; });
+}
 
+async function loadBusinessAlerts() {
   const now = new Date();
   const in30Days = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
@@ -753,7 +726,6 @@ export async function fetchBusinessAlerts(forceRefresh = false) {
     });
   }
 
-  cachedAlerts = { data: items, timestamp: Date.now() };
   return items;
 }
 

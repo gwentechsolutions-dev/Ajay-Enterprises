@@ -3,6 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { invalidateClientCache } from "@/lib/client-cache";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -96,6 +97,7 @@ export default function LoginPage() {
           ? "Welcome back! Redirecting to your operational portal..."
           : "Welcome back! Redirecting to dashboard..."
       );
+      invalidateClientCache();
       router.push(destination);
       router.refresh();
     } catch {

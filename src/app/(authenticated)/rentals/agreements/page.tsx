@@ -304,7 +304,7 @@ export default function RentalAgreementsPage() {
       toast.success(json.message || "Rental Agreement created successfully.");
       setIsModalOpen(false);
       setItems([]);
-      fetchAgreements();
+      fetchAgreements(true);
     } catch (err: any) {
       toast.error(err.message || "Failed to create agreement");
     } finally {
@@ -368,7 +368,7 @@ export default function RentalAgreementsPage() {
 
       toast.success(json.message || "New amended agreement version created successfully.");
       setIsAmendModalOpen(false);
-      fetchAgreements();
+      fetchAgreements(true);
     } catch (err: any) {
       toast.error(err.message || "Failed to amend agreement");
     } finally {
@@ -391,7 +391,7 @@ export default function RentalAgreementsPage() {
           const json = await res.json();
           if (json.success) {
             toast.success(`Agreement ${agreementNumber} approved and activated.`);
-            fetchAgreements();
+            fetchAgreements(true);
             setConfirmModal((prev) => ({ ...prev, isOpen: false }));
           } else {
             toast.error(json.error?.message || "Failed to approve agreement");
@@ -433,7 +433,7 @@ export default function RentalAgreementsPage() {
       }
       toast.success(json.message || "WhatsApp message dispatched successfully!");
       setWhatsAppModalOpen(false);
-      fetchAgreements();
+      fetchAgreements(true);
     } catch (err: any) {
       toast.error(err.message || "Failed to dispatch WhatsApp notification.");
     } finally {

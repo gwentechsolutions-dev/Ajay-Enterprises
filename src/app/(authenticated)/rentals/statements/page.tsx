@@ -214,7 +214,7 @@ export default function RentalStatementsPage() {
       toast.success("Statement generated and saved successfully.");
       setIsGeneratorOpen(false);
       setPreviewCalculation(null);
-      fetchStatements();
+      fetchStatements(true);
     } catch (err: any) {
       toast.error(err.message || "Failed to save statement");
     } finally {
@@ -235,7 +235,7 @@ export default function RentalStatementsPage() {
           const json = await res.json();
           if (json.success) {
             toast.success(`Statement ${num} approved successfully.`);
-            fetchStatements();
+            fetchStatements(true);
             setConfirmModal((prev) => ({ ...prev, isOpen: false }));
           } else {
             toast.error(json.error?.message || "Approval failed");
@@ -260,7 +260,7 @@ export default function RentalStatementsPage() {
           const json = await res.json();
           if (json.success) {
             toast.success(`Statement ${num} finalized and frozen.`);
-            fetchStatements();
+            fetchStatements(true);
             setConfirmModal((prev) => ({ ...prev, isOpen: false }));
           } else {
             toast.error(json.error?.message || "Finalization failed");
