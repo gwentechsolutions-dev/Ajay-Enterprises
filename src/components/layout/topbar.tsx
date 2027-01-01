@@ -7,6 +7,8 @@ import {
   Menu,
   Search,
   Bell,
+  Volume2,
+  VolumeX,
   User as UserIcon,
   LogOut,
   KeyRound,
@@ -39,7 +41,8 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
 import { getDefaultPortalForRole, isExecutiveRole, isRouteAllowedForRole } from "@/lib/portal-routing";
-import { fetchWithClientCache } from "@/lib/client-cache";
+import { cn } from "@/lib/utils";
+import { useNotificationChime } from "./use-notification-chime";
 
 interface TopbarProps {
   user: SessionUser;
@@ -82,32 +85,45 @@ export function Topbar({ user, onMenuToggle }: TopbarProps) {
     }
   }, []);
 
-  const fetchNotifications = React.useCallback(async (forceRefresh = false) => {
+  const [loadedFor, setLoadedFor] = React.useState<string | null>(null);
+  const pending = React.useRef<AbortController | null>(null);
+  const fetchNotifications = React.useCallback(async () => {
+    if (pending.current) return;
+    const request = new AbortController();
+    pending.current = request;
+    const timeout = window.setTimeout(() => request.abort(), 30000);
+    setLoadingNotifications(true);
     try {
-      const data = await fetchWithClientCache("/api/v1/notifications", {
-        ttlMs: 30_000,
-        forceRefresh,
-        onBackgroundUpdate: (fresh) => {
-          if (fresh?.notifications) {
-            setNotifications(fresh.notifications);
-          }
-        },
+      const response = await fetch("/api/v1/notifications", {
+        cache: "no-store",
+        signal: request.signal,
       });
-      if (data?.notifications) {
-        setNotifications(data.notifications);
+      const result = await response.json();
+      if (!request.signal.aborted && response.ok && result.success && Array.isArray(result.data?.notifications)) {
+        setNotifications(result.data.notifications);
+        setLoadedFor(user.id);
       }
-    } catch (e) {
-      console.error("Failed to load notifications", e);
+    } catch (err) {
+      if (!request.signal.aborted) console.error("Failed to load notifications", err);
     } finally {
-      setLoadingNotifications(false);
+      clearTimeout(timeout);
+      if (pending.current === request) {
+        pending.current = null;
+        setLoadingNotifications(false);
+      }
     }
-  }, []);
+  }, [user.id]);
 
-  // Fetch notifications on mount and set polling interval (60s)
   React.useEffect(() => {
-    fetchNotifications();
-    const interval = setInterval(() => fetchNotifications(true), 60000);
-    return () => clearInterval(interval);
+    setLoadedFor(null);
+    setNotifications([]);
+    void fetchNotifications();
+    const interval = setInterval(fetchNotifications, 60000);
+    return () => {
+      clearInterval(interval);
+      pending.current?.abort();
+      pending.current = null;
+    };
   }, [fetchNotifications]);
 
   const markAsRead = React.useCallback((id: string) => {
@@ -126,6 +142,12 @@ export function Topbar({ user, onMenuToggle }: TopbarProps) {
   const visibleNotifications = React.useMemo(() => {
     return notifications.filter((n) => isRouteAllowedForRole(user.role, n.href));
   }, [notifications, user.role]);
+
+  const visibleIds = React.useMemo(
+    () => loadedFor === user.id ? visibleNotifications.map(item => item.id) : null,
+    [loadedFor, user.id, visibleNotifications],
+  );
+  const { soundOn, toggle } = useNotificationChime(user.id, visibleIds, readIds);
 
   const markAllAsRead = React.useCallback(() => {
     const allIds = new Set(visibleNotifications.map((n) => n.id));
@@ -526,6 +548,22 @@ export function Topbar({ user, onMenuToggle }: TopbarProps) {
                   </button>
                 )}
               </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-label="Notification sound"
+                aria-checked={soundOn}
+                onClick={toggle}
+                className="flex w-full items-center gap-2 border-b border-slate-100 px-4 py-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus-visible:outline-offset-[-3px]"
+              >
+                {soundOn ? <Volume2 className="h-4 w-4 text-[#EA580C]" /> : <VolumeX className="h-4 w-4 text-slate-400" />}
+                Notification sound
+                <span className="ml-auto text-[11px] text-slate-500">{soundOn ? "On" : "Off"}</span>
+                <span className={cn("flex h-5 w-9 rounded-full p-0.5 transition-colors", soundOn ? "bg-[#0B1E36]" : "bg-slate-300")}>
+                  <span className={cn("h-4 w-4 rounded-full bg-white shadow-sm transition-transform", soundOn && "translate-x-4")} />
+                </span>
+              </button>
 
               {/* Notification List */}
               <div className="max-h-[380px] overflow-y-auto divide-y divide-slate-100">

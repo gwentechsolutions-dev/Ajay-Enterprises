@@ -56,7 +56,7 @@ import { ConfirmModal } from "@/components/ui/confirm-modal";
 import { WhatsAppShareButton } from "@/components/ui/whatsapp-share-button";
 import { OdometerInputWithScan } from "@/components/fleet/OdometerInputWithScan";
 import {
-  calculatePincodeDistance,
+  calculatePincodeDistance, matchingPoint, isValidPinCode, type CalculateDistanceOptions,
   extractPinCode,
   findNearestPincodeFromCoords,
 } from "@/lib/pincode-distance";
@@ -156,9 +156,9 @@ export default function DeliveryNotesPage() {
   // E-Way Bill Form
   const [ewbForm, setEwbForm] = React.useState({
     vehicleNumber: "",
-    fromPincode: "600058",
-    toPincode: "600017",
-    distanceKm: 25,
+    fromPincode: "",
+    toPincode: "",
+    distanceKm: 0,
   });
   const [distanceMeta, setDistanceMeta] = React.useState<{
     fromLocation?: string;
@@ -830,9 +830,10 @@ export default function DeliveryNotesPage() {
     const targetVehNo = latestEwb?.vehicleNumber || dn.vehicleNumber || "";
     const cleanTarget = targetVehNo.replace(/[\s\-_]/g, "").toUpperCase();
     const matchedVehicle = fleetVehicles.find(
-      (v: any) => v.vehicleNumber.replace(/[\s\-_]/g, "").toUpperCase() === cleanTarget
+      (v: any) => v.vehicleNumber.replace(/[\s\-_]/g, "").toUpperCase() === cleanTarget,
     );
-    const finalVehNo = matchedVehicle?.vehicleNumber || targetVehNo || fleetVehicles[0]?.vehicleNumber || "KA-01-EA-4412";
+    const finalVehNo =
+      matchedVehicle?.vehicleNumber || targetVehNo || fleetVehicles[0]?.vehicleNumber || "KA-01-EA-4412";
     const isFleet = fleetVehicles.some((v: any) => v.vehicleNumber === finalVehNo);
     setIsCustomEwbVehicle(!isFleet && !!finalVehNo && fleetVehicles.length > 0);
     setIsCustomUpdateVehicle(false);
@@ -844,13 +845,11 @@ export default function DeliveryNotesPage() {
       extractPinCode(sourceYard?.addressLine1) ||
       extractPinCode(sourceYard?.addressLine2) ||
       extractPinCode(sourceYard?.fullAddress) ||
-      "600058";
+      "";
 
     // 2. Automatically fetch deliver site's pincode if the site's location was attached
     let sitePincode =
-      dn.customerSite?.pinCode ||
-      dn.customerSite?.pincode ||
-      extractPinCode(dn.customerSite?.fullAddress);
+      dn.customerSite?.pinCode || dn.customerSite?.pincode || extractPinCode(dn.customerSite?.fullAddress);
 
     // If site location was attached via GPS coordinates without text pincode
     if (!sitePincode) {
@@ -888,32 +887,23 @@ export default function DeliveryNotesPage() {
       dn.customerSite?.gpsLatitude && dn.customerSite?.gpsLongitude
         ? { lat: Number(dn.customerSite.gpsLatitude), lng: Number(dn.customerSite.gpsLongitude) }
         : dn.gpsLatitude && dn.gpsLongitude
-        ? { lat: Number(dn.gpsLatitude), lng: Number(dn.gpsLongitude) }
-        : undefined;
+          ? { lat: Number(dn.gpsLatitude), lng: Number(dn.gpsLongitude) }
+          : undefined;
 
-    const distResult = calculatePincodeDistance({
-      fromPincode: finalFromPin,
-      toPincode: finalToPin,
-      fromCoords: yardCoords,
-      toCoords: siteCoords,
-    });
-
-    const finalDistance = latestEwb?.distanceKm || distResult.distanceKm || 25;
-
+    const source = String(sourceYardPincode).trim(),
+      destination = String(sitePincode || "").trim();
+    routeContext.current = { source, destination, yardCoords, siteCoords };
+    cancelRoute();
     setEwbForm({
       vehicleNumber: finalVehNo,
       fromPincode: finalFromPin,
       toPincode: finalToPin,
-      distanceKm: finalDistance,
+      distanceKm: Number(latestEwb?.distanceKm) || 0,
     });
-
-    setDistanceMeta({
-      fromLocation: distResult.fromLocation,
-      toLocation: distResult.toLocation,
-      method: distResult.method,
-      isAutoCalculated: !latestEwb?.distanceKm,
-    });
+    setDistanceMeta({ isAutoCalculated: false });
     setIsDistanceManuallyEdited(false);
+    if (!latestEwb?.distanceKm && dn.status !== "DELIVERED")
+      void estimateDistance(finalFromPin, finalToPin, false);
 
     setUpdateVehicleForm({
       newVehicleNumber: finalVehNo,
@@ -931,101 +921,94 @@ export default function DeliveryNotesPage() {
     setIsEwbModalOpen(true);
   };
 
-  const handleFromPincodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const clean = e.target.value.replace(/\D/g, "").slice(0, 6);
-    setEwbForm((prev) => {
-      const updated = { ...prev, fromPincode: clean };
-      if (clean.length === 6 && prev.toPincode && prev.toPincode.length === 6) {
-        const res = calculatePincodeDistance({
-          fromPincode: clean,
-          toPincode: prev.toPincode,
-        });
-        if (res.distanceKm) {
-          updated.distanceKm = res.distanceKm;
-          setDistanceMeta({
-            fromLocation: res.fromLocation,
-            toLocation: res.toLocation,
-            method: res.method,
-            isAutoCalculated: true,
-          });
-          setIsDistanceManuallyEdited(false);
-        }
+  const routeContext = React.useRef<{
+    source: string;
+    destination: string;
+    yardCoords?: CalculateDistanceOptions["fromCoords"];
+    siteCoords?: CalculateDistanceOptions["toCoords"];
+  }>({ source: "", destination: "" });
+  const routeRequest = React.useRef<AbortController | null>(null);
+  const [routing, setRouting] = React.useState(false);
+  function cancelRoute() {
+    routeRequest.current?.abort();
+    routeRequest.current = null;
+    setRouting(false);
+  }
+  React.useEffect(() => {
+    if (!isEwbModalOpen) {
+      cancelRoute();
+      return;
+    }
+    return () => routeRequest.current?.abort();
+  }, [isEwbModalOpen]);
+  async function estimateDistance(fromPincode: string, toPincode: string, explicit: boolean) {
+    cancelRoute();
+    if (!isValidPinCode(fromPincode) || !isValidPinCode(toPincode)) {
+      if (explicit) toast.error("Enter two valid six-digit PIN codes.");
+      return;
+    }
+    const ctx = routeContext.current;
+    const options = {
+      fromPincode,
+      toPincode,
+      fromCoords: matchingPoint(fromPincode, ctx.source, ctx.yardCoords),
+      toCoords: matchingPoint(toPincode, ctx.destination, ctx.siteCoords),
+    };
+    const request = new AbortController();
+    routeRequest.current = request;
+    setRouting(true);
+    let result = calculatePincodeDistance(options);
+    try {
+      const response = await fetch("/api/v1/ewaybills/distance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(options),
+        signal: AbortSignal.any([request.signal, AbortSignal.timeout(5500)]),
+      });
+      if (response.ok) {
+        const json = await response.json();
+        if (json.success && json.data?.method === "ROUTE") result = json.data;
       }
-      return updated;
-    });
-  };
-
-  const handleToPincodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const clean = e.target.value.replace(/\D/g, "").slice(0, 6);
-    setEwbForm((prev) => {
-      const updated = { ...prev, toPincode: clean };
-      if (clean.length === 6 && prev.fromPincode && prev.fromPincode.length === 6) {
-        const res = calculatePincodeDistance({
-          fromPincode: prev.fromPincode,
-          toPincode: clean,
-        });
-        if (res.distanceKm) {
-          updated.distanceKm = res.distanceKm;
-          setDistanceMeta({
-            fromLocation: res.fromLocation,
-            toLocation: res.toLocation,
-            method: res.method,
-            isAutoCalculated: true,
-          });
-          setIsDistanceManuallyEdited(false);
-        }
-      }
-      return updated;
-    });
-  };
-
+    } catch {
+      /* Offline or unavailable routing retains the local estimate. */
+    }
+    if (request.signal.aborted) return;
+    setRouting(false);
+    const km = result.distanceKm;
+    if (!km) {
+      if (explicit) toast.warning("No reliable estimate. Check the route and enter kilometres manually.");
+      return;
+    }
+    setEwbForm((prev) => ({ ...prev, distanceKm: km }));
+    setDistanceMeta({ ...result, isAutoCalculated: true });
+    setIsDistanceManuallyEdited(false);
+    if (explicit)
+      toast.success(
+        (result.method === "ROUTE" ? "Driving route" : "Approximate distance") + " · " + km + " km",
+      );
+  }
+  function editPin(field: "fromPincode" | "toPincode", value: string) {
+    const next = { ...ewbForm, [field]: value.replace(/\D/g, "").slice(0, 6), distanceKm: 0 };
+    setEwbForm(next);
+    setDistanceMeta({ isAutoCalculated: false });
+    setIsDistanceManuallyEdited(false);
+    void estimateDistance(next.fromPincode, next.toPincode, false);
+  }
+  const handleFromPincodeChange = (e: React.ChangeEvent<HTMLInputElement>) =>
+    editPin("fromPincode", e.target.value);
+  const handleToPincodeChange = (e: React.ChangeEvent<HTMLInputElement>) =>
+    editPin("toPincode", e.target.value);
   const handleDistanceChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value;
-    const parsed = parseInt(raw, 10);
-    setEwbForm((prev) => ({
-      ...prev,
-      distanceKm: isNaN(parsed) ? 1 : Math.min(4000, Math.max(1, parsed)),
-    }));
+    cancelRoute();
+    const distanceKm = Number(e.target.value);
+    setEwbForm((prev) => ({ ...prev, distanceKm }));
     setIsDistanceManuallyEdited(true);
   };
-
-  const handleRecalculateDistance = () => {
-    if (ewbForm.fromPincode?.length === 6 && ewbForm.toPincode?.length === 6) {
-      const res = calculatePincodeDistance({
-        fromPincode: ewbForm.fromPincode,
-        toPincode: ewbForm.toPincode,
-        fromCoords:
-          selectedDN?.sourceWarehouse?.gpsLatitude && selectedDN?.sourceWarehouse?.gpsLongitude
-            ? {
-                lat: Number(selectedDN.sourceWarehouse.gpsLatitude),
-                lng: Number(selectedDN.sourceWarehouse.gpsLongitude),
-              }
-            : undefined,
-        toCoords:
-          selectedDN?.customerSite?.gpsLatitude && selectedDN?.customerSite?.gpsLongitude
-            ? {
-                lat: Number(selectedDN.customerSite.gpsLatitude),
-                lng: Number(selectedDN.customerSite.gpsLongitude),
-              }
-            : undefined,
-      });
-      setEwbForm((prev) => ({ ...prev, distanceKm: res.distanceKm }));
-      setDistanceMeta({
-        fromLocation: res.fromLocation,
-        toLocation: res.toLocation,
-        method: res.method,
-        isAutoCalculated: true,
-      });
-      setIsDistanceManuallyEdited(false);
-      toast.success(`Recalculated approximate distance: ~${res.distanceKm} KM`);
-    } else {
-      toast.error("Please enter valid 6-digit source and destination PIN codes to calculate distance.");
-    }
-  };
+  const handleRecalculateDistance = () => void estimateDistance(ewbForm.fromPincode, ewbForm.toPincode, true);
 
   const handleGenerateEWB = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedDN) return;
+    if (!selectedDN || routing || !Number.isInteger(ewbForm.distanceKm) || ewbForm.distanceKm<1 || ewbForm.distanceKm>4000) return;
 
     try {
       setSubmitting(true);
@@ -2622,7 +2605,7 @@ export default function DeliveryNotesPage() {
                   {ewbForm.fromPincode?.length === 6 && ewbForm.toPincode?.length === 6 && (
                     <button
                       type="button"
-                      onClick={handleRecalculateDistance}
+                      onClick={handleRecalculateDistance} disabled={routing}
                       className="text-[11px] text-[#F26522] hover:underline font-semibold flex items-center gap-1"
                     >
                       <RotateCcw className="w-3 h-3" />
@@ -2641,11 +2624,11 @@ export default function DeliveryNotesPage() {
                 />
                 <div className="flex items-center justify-between mt-1 text-[11px]">
                   <span className="text-slate-500">
-                    {isDistanceManuallyEdited ? (
+                    {routing ? "Checking route…" : !ewbForm.distanceKm ? "Enter the transport distance manually if no estimate is available." : isDistanceManuallyEdited ? (
                       <span className="text-amber-600 font-medium">✏️ Manually edited distance ({ewbForm.distanceKm} KM). You can re-enter or click Recalculate.</span>
                     ) : distanceMeta.isAutoCalculated && ewbForm.fromPincode && ewbForm.toPincode ? (
                       <span className="text-emerald-700 font-medium">
-                        ⚡ Approx. ~{ewbForm.distanceKm} KM road distance calculated from PINs. You can adjust manually.
+                        {distanceMeta.method==="ROUTE"?"Driving route":distanceMeta.method==="SAME_PINCODE"?"Same PIN · rough default":distanceMeta.method==="GPS_COORDINATES"?"GPS estimate":distanceMeta.method==="MIXED"?"GPS and PIN estimate":"PIN area estimate"} · {ewbForm.distanceKm} km. Verify before generating.
                       </span>
                     ) : (
                       "Approximate road transit distance in kilometers"
@@ -2690,7 +2673,7 @@ export default function DeliveryNotesPage() {
                   </Button>
                   <Button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting||routing||!ewbForm.distanceKm}
                     isLoading={submitting}
                     loadingText="Generating E-Way Bill..."
                     className="w-full sm:w-auto bg-[#0B1E36] hover:bg-[#071424] text-white text-xs font-semibold whitespace-nowrap"

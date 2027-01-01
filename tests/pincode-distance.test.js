@@ -5,7 +5,7 @@ import {
   extractPinCode,
   resolvePincode,
   findNearestPincodeFromCoords,
-  calculatePincodeDistance,
+  matchingPoint,calculatePincodeDistance,
   haversineDistanceKm,
 } from "../src/lib/pincode-distance.ts";
 
@@ -108,5 +108,29 @@ describe("INVENTRA - Indian PIN Code & Distance Calculation Suite", () => {
 
     assert.equal(res.method, "GPS_COORDINATES");
     assert.ok(res.distanceKm >= 14 && res.distanceKm <= 22);
+  });
+});
+
+describe("Delivery note E-Way Bill recalculation", () => {
+  const pair = { fromPincode: "600028", toPincode: "600087" };
+  const stale = { lat: 13.0293, lng: 80.2686 };
+  it("ignores the old site GPS when the PIN changes, including on repeat calculation", () => {
+    const input = { ...pair, toCoords: matchingPoint(pair.toPincode, "600017", stale) };
+    assert.equal(input.toCoords, undefined);
+    const first = calculatePincodeDistance(input);
+    assert.equal(first.distanceKm, 12);
+    assert.deepEqual(calculatePincodeDistance({ ...pair, toCoords: stale }), first);
+    assert.deepEqual(calculatePincodeDistance(input), first);
+  });
+  it("retains matching coordinates and prefers two GPS points within one PIN", () => {
+    const fromCoords = { lat: 13.0244, lng: 80.2605 };
+    assert.deepEqual(matchingPoint("600028", "600028", fromCoords), fromCoords);
+    const result = calculatePincodeDistance({ ...pair, toPincode: "600028", fromCoords, toCoords: stale });
+    assert.equal(result.method, "GPS_COORDINATES");
+    assert.notEqual(result.distanceKm, 5);
+  });
+  it("does not make up distances from identical district centres or bad GPS", () => {
+    assert.equal(calculatePincodeDistance({ fromPincode: "600991", toPincode: "600992" }).distanceKm, null);
+    assert.equal(calculatePincodeDistance({ ...pair, toCoords: { lat: NaN, lng: Infinity } }).distanceKm, 12);
   });
 });

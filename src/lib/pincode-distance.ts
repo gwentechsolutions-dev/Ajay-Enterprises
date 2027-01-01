@@ -6,7 +6,7 @@
  * 1. Offline centroid coordinate lookup for Indian postal PIN codes (6-digit exact, 3-digit district, 2-digit state).
  * 2. Great-circle Haversine distance with standard Indian road tortuosity factors (1.30x intra-city, 1.20x inter-city).
  * 3. Extraction of PIN codes from site addresses and location coordinates.
- * 4. Safe calculation for E-Way Bill statutory Part-A distance requirements.
+ * 4. Estimated distances for review before E-Way Bill generation.
  */
 
 export interface GeoCoordinate {
@@ -17,10 +17,10 @@ export interface GeoCoordinate {
 }
 
 export interface DistanceCalculationResult {
-  distanceKm: number;
+  distanceKm: number | null;
   fromLocation?: string;
   toLocation?: string;
-  method: "GPS_COORDINATES" | "PINCODE_CENTROID" | "SAME_PINCODE" | "FALLBACK";
+  method: "GPS_COORDINATES" | "MIXED" | "ROUTE" | "PINCODE_CENTROID" | "SAME_PINCODE" | "FALLBACK";
   straightLineKm?: number;
 }
 
@@ -51,6 +51,8 @@ export const EXACT_PINCODE_CENTROIDS: Record<string, GeoCoordinate> = {
   "600045": { lat: 12.9249, lng: 80.1000, place: "Tambaram", state: "Tamil Nadu" },
   "600058": { lat: 13.0983, lng: 80.1617, place: "Ambattur Industrial Estate", state: "Tamil Nadu" },
   "600077": { lat: 13.0722, lng: 80.1234, place: "Thiruverkadu / Poonamallee", state: "Tamil Nadu" },
+  // Approximate midpoint of Valasaravakkam and Alwarthirunagar, served by 600087.
+  "600087": { lat: 13.04574, lng: 80.1799, place: "Valasaravakkam / Alwarthirunagar", state: "Tamil Nadu" },
   "600089": { lat: 13.0210, lng: 80.1770, place: "Ramapuram / Porur", state: "Tamil Nadu" },
   "600096": { lat: 12.9654, lng: 80.2461, place: "Perungudi / OMR", state: "Tamil Nadu" },
   "600097": { lat: 12.9352, lng: 80.2297, place: "Thoraipakkam / OMR", state: "Tamil Nadu" },
@@ -330,8 +332,7 @@ export function resolvePincode(pincode?: string | null): GeoCoordinate | null {
     return CIRCLE_2DIGIT_CENTROIDS[prefix2];
   }
 
-  // Fallback to Chennai HQ if unmatched
-  return { lat: 13.0827, lng: 80.2707, place: "India", state: "Tamil Nadu" };
+  return null;
 }
 
 /**
@@ -376,88 +377,59 @@ export function findNearestPincodeFromCoords(lat: number, lng: number): string |
     }
   }
 
-  // If found within 35 km, return exact pin
-  if (nearestPin && minDistance <= 35) {
+  // Suggest only a nearby locality.
+  if (nearestPin && minDistance <= 5) {
     return nearestPin;
   }
 
-  // Fallback to 3-digit district centroids
-  for (const [prefix, coord] of Object.entries(DISTRICT_3DIGIT_CENTROIDS)) {
-    const dist = haversineDistanceKm(lat, lng, coord.lat, coord.lng);
-    if (dist < minDistance) {
-      minDistance = dist;
-      nearestPin = `${prefix}001`;
-    }
-  }
-
-  return nearestPin;
+  return null;
 }
 
-/**
- * Calculates the statutory approximate transport distance (in KM) between
- * source yard and delivery site, utilizing either attached GPS coordinates or PIN codes.
- */
-export function calculatePincodeDistance(
-  options: CalculateDistanceOptions
-): DistanceCalculationResult {
-  const { fromPincode, toPincode, fromCoords, toCoords } = options;
-
-  const cleanFromPin = fromPincode ? fromPincode.trim() : "";
-  const cleanToPin = toPincode ? toPincode.trim() : "";
-
-  // 1. Identical PIN code: local delivery within same post office/locality
-  if (cleanFromPin && cleanToPin && cleanFromPin === cleanToPin && isValidPinCode(cleanFromPin)) {
-    const geo = resolvePincode(cleanFromPin);
-    return {
-      distanceKm: 5, // Local delivery standard baseline (5 km)
-      fromLocation: geo?.place || `PIN ${cleanFromPin}`,
-      toLocation: geo?.place || `PIN ${cleanToPin}`,
-      method: "SAME_PINCODE",
-      straightLineKm: 0,
-    };
+export function distanceEndpoints(options: CalculateDistanceOptions) {
+  function endpoint(pin: string, point: CalculateDistanceOptions["fromCoords"], label: string) {
+    const exact = EXACT_PINCODE_CENTROIDS[pin];
+    // Ignore invalid positions and stale GPS fixes far from a known locality.
+    if (
+      point &&
+      point.lat >= 6 &&
+      point.lat <= 38 &&
+      point.lng >= 68 &&
+      point.lng <= 98 &&
+      (!exact || haversineDistanceKm(point.lat, point.lng, exact.lat, exact.lng) <= 5)
+    ) {
+      return { ...point, place: label, gps: true };
+    }
+    return exact ? { ...exact, gps: false } : null;
   }
-
-  // 2. Determine source coordinate
-  let srcCoord: GeoCoordinate | null = null;
-  if (fromCoords && typeof fromCoords.lat === "number" && typeof fromCoords.lng === "number" && !isNaN(fromCoords.lat)) {
-    srcCoord = { lat: fromCoords.lat, lng: fromCoords.lng, place: "Source Yard GPS" };
-  } else if (cleanFromPin) {
-    srcCoord = resolvePincode(cleanFromPin);
-  }
-
-  // 3. Determine destination coordinate
-  let dstCoord: GeoCoordinate | null = null;
-  if (toCoords && typeof toCoords.lat === "number" && typeof toCoords.lng === "number" && !isNaN(toCoords.lat)) {
-    dstCoord = { lat: toCoords.lat, lng: toCoords.lng, place: "Delivery Site GPS" };
-  } else if (cleanToPin) {
-    dstCoord = resolvePincode(cleanToPin);
-  }
-
-  if (!srcCoord || !dstCoord) {
-    return {
-      distanceKm: 25,
-      fromLocation: srcCoord?.place || (cleanFromPin ? `PIN ${cleanFromPin}` : "Yard"),
-      toLocation: dstCoord?.place || (cleanToPin ? `PIN ${cleanToPin}` : "Site"),
-      method: "FALLBACK",
-      straightLineKm: 20,
-    };
-  }
-
-  const straightLine = haversineDistanceKm(srcCoord.lat, srcCoord.lng, dstCoord.lat, dstCoord.lng);
-
-  // Apply road tortuosity factor:
-  // - For intra-city trips (straightLine <= 35 km), city roads have turns, signals, detour: ~1.30x
-  // - For inter-city / highway transit (> 35 km), highways are more direct: ~1.20x
-  const roadFactor = straightLine <= 35 ? 1.30 : 1.20;
-  const estimatedRoadKm = Math.max(1, Math.round(straightLine * roadFactor));
-
-  const isGpsUsed = !!(fromCoords?.lat && toCoords?.lat);
-
+  const from = options.fromPincode?.trim() || "",
+    to = options.toPincode?.trim() || "";
   return {
-    distanceKm: estimatedRoadKm,
-    fromLocation: srcCoord.place || `PIN ${cleanFromPin}`,
-    toLocation: dstCoord.place || `PIN ${cleanToPin}`,
-    method: isGpsUsed ? "GPS_COORDINATES" : "PINCODE_CENTROID",
-    straightLineKm: Math.round(straightLine * 10) / 10,
+    from,
+    to,
+    src: endpoint(from, options.fromCoords, "Yard GPS"),
+    dst: endpoint(to, options.toCoords, "Delivery site GPS"),
+  };
+}
+
+export function matchingPoint(pin: string, savedPin: string, point: CalculateDistanceOptions["fromCoords"]) {
+  return pin === savedPin && isValidPinCode(pin) ? point : undefined;
+}
+
+export function calculatePincodeDistance(options: CalculateDistanceOptions): DistanceCalculationResult {
+  const { from, to, src, dst } = distanceEndpoints(options);
+  const labels = { fromLocation: src?.place || from, toLocation: dst?.place || to };
+  const same = from === to && isValidPinCode(from);
+  if (same && !(src?.gps && dst?.gps)) return { ...labels, distanceKm: 5, method: "SAME_PINCODE" };
+  const unknown = { ...labels, distanceKm: null, method: "FALLBACK" as const };
+  if (!src || !dst) return unknown;
+  const km = haversineDistanceKm(src.lat, src.lng, dst.lat, dst.lng);
+  if (!Number.isFinite(km) || km < 0.05) return unknown;
+  const estimate = Math.round(km * (km <= 35 ? 1.3 : 1.2));
+  if (estimate > 4000 || (!same && estimate <= 1 && !(src.gps && dst.gps))) return unknown;
+  return {
+    ...labels,
+    distanceKm: Math.max(1, estimate),
+    straightLineKm: Math.round(km * 10) / 10,
+    method: src.gps && dst.gps ? "GPS_COORDINATES" : src.gps || dst.gps ? "MIXED" : "PINCODE_CENTROID",
   };
 }
