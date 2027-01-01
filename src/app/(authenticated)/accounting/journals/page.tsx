@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import {SearchableCombobox} from "@/components/ui/searchable-combobox";
+import {paise,display} from "@/lib/accounting/report-display";
 import Link from "next/link";
 import {
   FileSpreadsheet,
@@ -55,28 +57,37 @@ export default function JournalsPage() {
   const [reversalReason, setReversalReason] = React.useState("");
   const [isReversing, setIsReversing] = React.useState(false);
 
+  const [page,setPage]=React.useState(1);
+  const [from,setFrom]=React.useState("");
+  const [until,setUntil]=React.useState("");
+  const [status,setStatus]=React.useState("ALL");
+  const [access,setAccess]=React.useState({hasNext:false,canCreate:false,canReverse:false});
+  const request=React.useRef(0);
   const loadData = async () => {
-    setIsLoading(true);
+    const id=++request.current;setIsLoading(true);
     try {
       const [jRes, aRes] = await Promise.all([
-        fetch("/api/v1/accounting/journals"),
+        fetch("/api/v1/accounting/journals?"+new URLSearchParams({page:String(page),start:from,end:until,q:search,type:typeFilter==="ALL"?"":typeFilter,status:status==="ALL"?"":status})),
         fetch("/api/v1/accounting/accounts"),
       ]);
       const jData = await jRes.json();
       const aData = await aRes.json();
 
+      if(id!==request.current)return;
+      setAccess({hasNext:jData.hasNext,canCreate:jData.canCreate,canReverse:jData.canReverse});
+      if(!jData.success) {setJournals([]);toast.error("Unable to load journals")}
       if (jData.success) setJournals(jData.data || []);
       if (aData.success) setAccounts(aData.data || []);
     } catch (err) {
       console.error("Failed to load journals", err);
     } finally {
-      setIsLoading(false);
+      if(id===request.current)setIsLoading(false);
     }
   };
 
   React.useEffect(() => {
-    loadData();
-  }, []);
+    const timer=setTimeout(loadData,200);return ()=>{clearTimeout(timer);request.current++};
+  }, [page,search,typeFilter,status,from,until]);
 
   const handleAddLine = () => {
     setLines([...lines, { accountId: "", description: "", debitAmount: 0, creditAmount: 0 }]);
@@ -100,10 +111,10 @@ export default function JournalsPage() {
     setLines(updated);
   };
 
-  const totalDebit = lines.reduce((sum, l) => sum + Number(l.debitAmount || 0), 0);
-  const totalCredit = lines.reduce((sum, l) => sum + Number(l.creditAmount || 0), 0);
-  const diff = Math.abs(totalDebit - totalCredit);
-  const isBalanced = diff < 0.01 && totalDebit > 0;
+  const totalDebit = lines.reduce<bigint>((sum,l)=>sum+(paise(l.debitAmount)??0n),0n);
+  const totalCredit = lines.reduce<bigint>((sum,l)=>sum+(paise(l.creditAmount)??0n),0n);
+  const diff=totalDebit>totalCredit?totalDebit-totalCredit:totalCredit-totalDebit;
+  const isBalanced=diff===0n&&totalDebit>0n&&lines.every(l=>paise(l.debitAmount||0)!==null&&paise(l.creditAmount||0)!==null);
 
   const handleCreateJournal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,15 +190,7 @@ export default function JournalsPage() {
     }
   };
 
-  const filteredJournals = journals.filter((j) => {
-    const matchesSearch =
-      j.journalNumber.toLowerCase().includes(search.toLowerCase()) ||
-      j.narration.toLowerCase().includes(search.toLowerCase()) ||
-      (j.referenceNumber && j.referenceNumber.toLowerCase().includes(search.toLowerCase()));
-
-    const matchesType = typeFilter === "ALL" || j.journalType === typeFilter;
-    return matchesSearch && matchesType;
-  });
+  const filteredJournals = journals;
 
   return (
     <div className="space-y-6">
@@ -222,7 +225,7 @@ export default function JournalsPage() {
           </Button>
           <Button
             size="sm"
-            onClick={() => setIsModalOpen(true)}
+            disabled={!access.canCreate} onClick={() => setIsModalOpen(true)}
             className="bg-[#0B1E36] hover:bg-[#071322] text-white"
           >
             <Plus className="w-4 h-4 mr-2" />
@@ -232,6 +235,13 @@ export default function JournalsPage() {
       </div>
 
       {/* Filter and Table */}
+      <div className="flex gap-3 flex-wrap items-center text-xs">
+        <label>From <input type="date" className="border p-2 rounded" value={from} onChange={e=>{setFrom(e.target.value);setPage(1)}}/></label>
+        <label>Through <input type="date" className="border p-2 rounded" value={until} onChange={e=>{setUntil(e.target.value);setPage(1)}}/></label>
+        <SearchableCombobox allowClear={false} value={status} options={["ALL","POSTED","REVERSED"].map(value=>({value,label:value==="ALL"?"All statuses":value}))} onChange={v=>{setStatus(v);setPage(1)}}/>
+        <Button size="sm" variant="outline" disabled={page===1||isLoading} onClick={()=>setPage(page-1)}>Previous</Button> Page {page}
+        <Button size="sm" variant="outline" disabled={!access.hasNext||isLoading} onClick={()=>setPage(page+1)}>Next</Button>
+      </div>
       <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row gap-3">
           <div className="relative flex-1">
@@ -239,25 +249,11 @@ export default function JournalsPage() {
             <Input
               placeholder="Search by journal #, narration, or reference..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {setSearch(e.target.value);setPage(1)}}
               className="pl-9"
             />
           </div>
-          <select
-            value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
-            className="h-10 px-3 py-2 text-sm bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#0B1E36]"
-          >
-            <option value="ALL">All Journal Types</option>
-            <option value="GENERAL">General</option>
-            <option value="SALES">Sales / Billing</option>
-            <option value="PURCHASE">Purchase</option>
-            <option value="RECEIPT">Receipt</option>
-            <option value="PAYMENT">Payment</option>
-            <option value="CONTRA">Contra</option>
-            <option value="REVERSAL">Reversal</option>
-            <option value="YEAR_END_CLOSING">Year-End Closing</option>
-          </select>
+          <SearchableCombobox allowClear={false} value={typeFilter} onChange={v=>{setTypeFilter(v);setPage(1)}} options={[{"value":"ALL","label":"All Journal Types"},{"value":"GENERAL","label":"General"},{"value":"SALES","label":"Sales / Billing"},{"value":"PURCHASE","label":"Purchase"},{"value":"RECEIPT","label":"Receipt"},{"value":"PAYMENT","label":"Payment"},{"value":"CONTRA","label":"Contra"},{"value":"REVERSAL","label":"Reversal"},{"value":"YEAR_END_CLOSING","label":"Year-End Closing"},{"value":"ADJUSTMENT","label":"Adjustment"}]}/>
         </div>
 
         <div className="overflow-x-auto">
@@ -333,7 +329,7 @@ export default function JournalsPage() {
                           <Eye className="w-3.5 h-3.5 mr-1" />
                           Lines
                         </Button>
-                        {j.status === "POSTED" && j.journalType !== "REVERSAL" && (
+                        {access.canReverse && j.status === "POSTED" && !["REVERSAL","YEAR_END_CLOSING"].includes(j.journalType) && (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -373,17 +369,7 @@ export default function JournalsPage() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <Label className="text-xs font-medium text-slate-700">Journal Type *</Label>
-                <select
-                  value={journalType}
-                  onChange={(e) => setJournalType(e.target.value)}
-                  className="w-full mt-1 h-10 px-3 text-sm bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-[#0B1E36]"
-                >
-                  <option value="GENERAL">GENERAL</option>
-                  <option value="ADJUSTMENT">ADJUSTMENT</option>
-                  <option value="CONTRA">CONTRA</option>
-                  <option value="SALES">SALES</option>
-                  <option value="PURCHASE">PURCHASE</option>
-                </select>
+                <SearchableCombobox allowClear={false} value={journalType} onChange={setJournalType} options={[{"value":"GENERAL","label":"GENERAL"},{"value":"ADJUSTMENT","label":"ADJUSTMENT"},{"value":"CONTRA","label":"CONTRA"},{"value":"SALES","label":"SALES"},{"value":"PURCHASE","label":"PURCHASE"}]}/>
               </div>
 
               <div>
@@ -450,19 +436,7 @@ export default function JournalsPage() {
                     {lines.map((l, idx) => (
                       <tr key={idx}>
                         <td className="p-2">
-                          <select
-                            value={l.accountId}
-                            onChange={(e) => handleLineChange(idx, "accountId", e.target.value)}
-                            required
-                            className="w-full h-8 px-2 text-xs border border-slate-300 rounded bg-white"
-                          >
-                            <option value="">-- Select GL Account --</option>
-                            {accounts.map((a) => (
-                              <option key={a.id} value={a.id}>
-                                {a.accountCode} - {a.accountName} ({a.category})
-                              </option>
-                            ))}
-                          </select>
+                          <SearchableCombobox value={l.accountId} onChange={v=>handleLineChange(idx,"accountId",v)} options={accounts.map(a=>({value:a.id,label:a.accountCode+" · "+a.accountName,sublabel:a.accountCategory}))} placeholder="Search accounts" required/>
                         </td>
                         <td className="p-2">
                           <Input
@@ -527,12 +501,12 @@ export default function JournalsPage() {
                 <span className="font-semibold">
                   {isBalanced
                     ? "Double-Entry Invariant Satisfied: Balanced!"
-                    : `Unbalanced! Difference: ₹${diff.toFixed(2)}`}
+                    : `Unbalanced! Difference: ${display(diff)}`}
                 </span>
               </div>
               <div className="font-mono text-right space-x-4">
-                <span>Total Debit: ₹{totalDebit.toFixed(2)}</span>
-                <span>Total Credit: ₹{totalCredit.toFixed(2)}</span>
+                <span>Total Debit: {display(totalDebit)}</span>
+                <span>Total Credit: {display(totalCredit)}</span>
               </div>
             </div>
 

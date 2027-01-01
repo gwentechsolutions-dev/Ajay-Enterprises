@@ -67,15 +67,14 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       { maxWait: 15000, timeout: 30000 }
     );
 
-    // Generate PDF and dispatch WhatsApp
-    const { generateAgreementPDFAndSave, dispatchAgreementWhatsApp } = await import(
+    // Generate PDF
+    const { generateAgreementPDFAndSave } = await import(
       "@/lib/rentals/agreement-service"
     );
     try {
       await generateAgreementPDFAndSave(id, origin);
-      await dispatchAgreementWhatsApp(id, origin, actor);
     } catch (err: any) {
-      console.error(`[Agreement Approval PDF/WhatsApp Notice] ${agreement.agreementNumber}:`, err.message);
+      console.error(`[Agreement Approval PDF Notice] ${agreement.agreementNumber}:`, err.message);
     }
 
     return NextResponse.json({

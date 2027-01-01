@@ -1,3 +1,4 @@
+import {months,boundary} from "@/lib/accounting/calendar";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import {
@@ -24,9 +25,9 @@ export interface FinancialReportFilters {
 
 export async function getFinancialReportsData(filters?: FinancialReportFilters) {
   const now = new Date();
-  const targetDate = filters?.asOfDate ? new Date(filters.asOfDate) : now;
-  const start = filters?.startDate ? new Date(filters.startDate) : new Date(now.getFullYear(), 3, 1);
-  const end = filters?.endDate ? new Date(filters.endDate) : now;
+  const targetDate = filters?.asOfDate ? boundary(filters.asOfDate,true) : now;
+  const start = filters?.startDate ? boundary(filters.startDate) : months(getCurrentFiscalYear(targetDate))[0].startDate;
+  const end = filters?.endDate ? boundary(filters.endDate,true) : targetDate;
   const fy = filters?.fiscalYear || getCurrentFiscalYear(targetDate);
 
   const [
@@ -185,7 +186,8 @@ async function getExpenseAnalysis(start: Date, end: Date) {
   const lines = await db.journalEntryLine.findMany({
     where: {
       journalEntry: {
-        status: "POSTED",
+        status: {in:["POSTED","REVERSED"]},
+        journalType: {not:"YEAR_END_CLOSING"},
         postingDate: { gte: start, lte: end },
       },
       account: {

@@ -56,7 +56,6 @@ export interface CreateRentalAgreementServiceInput {
   notes?: string;
   orderReference?: string;
   deliveryNoteId?: string;
-  autoSendWhatsApp?: boolean;
   reuseExistingIfActive?: boolean;
   items: Array<{
     materialVariantId: string;
@@ -464,7 +463,6 @@ export async function generateAgreementPDFAndSave(
       pdfStoragePath: saveResult.storagePath,
       pdfGeneratedAt: new Date(),
       pdfSha256: saveResult.sha256,
-      status: "GENERATED",
     },
   });
 
@@ -704,20 +702,10 @@ export async function createRentalAgreementFromOrder(
     console.error(`[Rental Agreement PDF Error] ${agreement.agreementNumber}:`, err.message);
   }
 
-  // 5. Automated WhatsApp dispatch (if enabled)
-  let whatsAppResult: { success: boolean; status: string; messageId?: string; error?: string } = {
-    success: false,
-    status: "PENDING",
-  };
-  if (input.autoSendWhatsApp !== false) {
-    whatsAppResult = await dispatchAgreementWhatsApp(agreement.id, origin, actor);
-  }
-
   return {
     agreement,
     isNew: true,
-    whatsApp: whatsAppResult,
-    message: `Rental Agreement ${agreement.agreementNumber} generated and queued for WhatsApp delivery.`,
+    message: `Rental Agreement ${agreement.agreementNumber} generated.`,
   };
 }
 
@@ -932,9 +920,6 @@ export async function createRentalAgreementAmendment(
   } catch (err: any) {
     console.error(`[Rental Amendment PDF Error] ${agreementNumber}:`, err);
   }
-
-  // Queue WhatsApp
-  await dispatchAgreementWhatsApp(amended.id, origin, actor);
 
   return amended;
 }

@@ -315,7 +315,7 @@ export default function FinancialReportsPage() {
                         </tr>
                       ))}
                       <tr className="bg-slate-50 font-semibold text-slate-700">
-                        <td colSpan={2} className="px-4 py-2">Current Period Net Profit</td>
+                        <td colSpan={2} className="px-4 py-2">Unclosed earnings</td>
                         <td className="px-4 py-2 text-right font-bold text-emerald-700">
                           {Number(bs?.currentPeriodProfit || 0).toLocaleString("en-IN", { style: "currency", currency: "INR" })}
                         </td>

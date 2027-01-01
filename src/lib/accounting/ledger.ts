@@ -1,3 +1,4 @@
+import { ensurePeriods } from "./periods";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { generateNextDocumentNumber, getCurrentFiscalYear } from "@/lib/document-series";
@@ -24,7 +25,16 @@ export interface JournalLineSpec {
 
 export interface PostJournalInput {
   journalNumber?: string;
-  journalType?: "GENERAL" | "SALES" | "PURCHASE" | "RECEIPT" | "PAYMENT" | "CONTRA" | "ADJUSTMENT" | "REVERSAL" | "YEAR_END_CLOSING";
+  journalType?:
+    | "GENERAL"
+    | "SALES"
+    | "PURCHASE"
+    | "RECEIPT"
+    | "PAYMENT"
+    | "CONTRA"
+    | "ADJUSTMENT"
+    | "REVERSAL"
+    | "YEAR_END_CLOSING";
   postingDate?: Date | string;
   fiscalYear?: string;
   narration: string;
@@ -49,7 +59,7 @@ function updateAccountBalanceFormula(
   category: string,
   current: Prisma.Decimal,
   debit: Prisma.Decimal,
-  credit: Prisma.Decimal
+  credit: Prisma.Decimal,
 ): Prisma.Decimal {
   // ASSETS and EXPENSES: Debit increases, Credit decreases
   if (category === "ASSET" || category === "EXPENSE") {
@@ -62,12 +72,23 @@ function updateAccountBalanceFormula(
 /**
  * Posts an immutable, balanced Double-Entry Journal Entry to the General Ledger.
  */
+export async function serializeLedger(tx: Prisma.TransactionClient) {
+  await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(78230412)`;
+}
+
 export async function postJournalEntry(
   input: PostJournalInput,
   actor: ActorContext,
-  tx?: Prisma.TransactionClient
+  tx?: Prisma.TransactionClient,
 ) {
-  const runner = tx || db;
+  return tx
+    ? postInside(input, actor, tx)
+    : db.$transaction((t) => postInside(input, actor, t), { timeout: 30000 });
+}
+
+async function postInside(input: PostJournalInput, actor: ActorContext, tx: Prisma.TransactionClient) {
+  const runner = tx;
+  await serializeLedger(tx);
 
   // 1. Ensure default accounts are present
   await seedDefaultChartOfAccounts(runner);
@@ -76,6 +97,10 @@ export async function postJournalEntry(
   const fiscalYear = getCurrentFiscalYear(postingDate);
 
   // 2. Check for closed / locked accounting period
+  if ((await runner.financialYearClosing.findUnique({ where: { fiscalYear } }))?.isClosed)
+    throw new Error("ACCOUNTING_PERIOD_LOCKED: Financial year is closed");
+  if (!(await runner.accountingPeriod.findFirst({ where: { fiscalYear }, select: { id: true } })))
+    await ensurePeriods(runner, fiscalYear);
   const lockedPeriod = await runner.accountingPeriod.findFirst({
     where: {
       fiscalYear,
@@ -85,9 +110,9 @@ export async function postJournalEntry(
     },
   });
 
-  if (lockedPeriod) {
+  if (lockedPeriod && input.journalType !== "YEAR_END_CLOSING") {
     throw new Error(
-      `ACCOUNTING_PERIOD_LOCKED: Posting date falls within locked period '${lockedPeriod.periodName}' (${fiscalYear}). Financial postings are forbidden.`
+      `ACCOUNTING_PERIOD_LOCKED: Posting date falls within locked period '${lockedPeriod.periodName}' (${fiscalYear}). Financial postings are forbidden.`,
     );
   }
 
@@ -95,9 +120,12 @@ export async function postJournalEntry(
   let totalDebit = new Prisma.Decimal(0);
   let totalCredit = new Prisma.Decimal(0);
 
+  if (input.lines.length < 2) throw new Error("At least two journal lines are required");
   const parsedLines = input.lines.map((l, idx) => {
     const dr = new Prisma.Decimal(l.debitAmount || 0);
     const cr = new Prisma.Decimal(l.creditAmount || 0);
+    if (!dr.isFinite() || !cr.isFinite() || dr.dp() > 2 || cr.dp() > 2)
+      throw new Error("Amounts must be valid whole paise");
 
     if (dr.lt(0) || cr.lt(0)) {
       throw new Error(`Line ${idx + 1}: Debit and credit amounts cannot be negative.`);
@@ -125,9 +153,9 @@ export async function postJournalEntry(
   });
 
   const diff = totalDebit.minus(totalCredit).abs();
-  if (diff.gt(new Prisma.Decimal("0.001"))) {
+  if (!diff.isZero()) {
     throw new Error(
-      `UNBALANCED_JOURNAL: Total debits (₹${totalDebit.toFixed(2)}) must equal total credits (₹${totalCredit.toFixed(2)}). Difference: ₹${diff.toFixed(2)}.`
+      `UNBALANCED_JOURNAL: Total debits (₹${totalDebit.toFixed(2)}) must equal total credits (₹${totalCredit.toFixed(2)}). Difference: ₹${diff.toFixed(2)}.`,
     );
   }
 
@@ -168,6 +196,7 @@ export async function postJournalEntry(
   const accounts = await runner.chartOfAccount.findMany({
     where: { id: { in: accountIds } },
   });
+  if (accounts.length !== accountIds.length) throw new Error("Account missing");
   const accountMap = new Map(accounts.map((a) => [a.id, a]));
 
   for (const line of parsedLines) {
@@ -177,7 +206,7 @@ export async function postJournalEntry(
         acc.accountCategory,
         new Prisma.Decimal(acc.currentBalance),
         line.debitAmount,
-        line.creditAmount
+        line.creditAmount,
       );
       // update map state for any duplicate account occurrences in the same journal
       acc.currentBalance = newBal;
@@ -189,17 +218,20 @@ export async function postJournalEntry(
   }
 
   // 7. Audit Log
-  await logAuditEvent({
-    userId: actor.id,
-    userName: actor.name,
-    userRole: actor.role,
-    ipAddress: actor.ipAddress,
-    action: "POST",
-    module: "ACCOUNTING",
-    entityType: "JournalEntry",
-    entityId: journal.id,
-    notes: `Posted Journal ${journalNumber} (${input.journalType || "GENERAL"}). Amount: ₹${totalDebit.toFixed(2)}. ${input.narration}`,
-  });
+  await logAuditEvent(
+    {
+      userId: actor.id,
+      userName: actor.name,
+      userRole: actor.role,
+      ipAddress: actor.ipAddress,
+      action: "POST",
+      module: "ACCOUNTING",
+      entityType: "JournalEntry",
+      entityId: journal.id,
+      notes: `Posted Journal ${journalNumber} (${input.journalType || "GENERAL"}). Amount: ₹${totalDebit.toFixed(2)}. ${input.narration}`,
+    },
+    runner,
+  );
 
   return journal;
 }
@@ -211,9 +243,20 @@ export async function reverseJournalEntry(
   journalId: string,
   reason: string,
   actor: ActorContext,
-  tx?: Prisma.TransactionClient
+  tx?: Prisma.TransactionClient,
 ) {
-  const runner = tx || db;
+  return tx
+    ? reverseInside(journalId, reason, actor, tx)
+    : db.$transaction((t) => reverseInside(journalId, reason, actor, t), { timeout: 30000 });
+}
+async function reverseInside(
+  journalId: string,
+  reason: string,
+  actor: ActorContext,
+  tx: Prisma.TransactionClient,
+) {
+  const runner = tx;
+  await serializeLedger(runner);
 
   const original = await runner.journalEntry.findUnique({
     where: { id: journalId },
@@ -223,6 +266,9 @@ export async function reverseJournalEntry(
   if (!original) {
     throw new Error("Journal entry not found.");
   }
+  if (original.journalType === "REVERSAL") throw new Error("Use a new adjustment for a reversed journal");
+  if (original.journalType === "YEAR_END_CLOSING")
+    throw new Error("Closing journals cannot be reversed here");
   if (original.status === "REVERSED") {
     throw new Error("Journal entry has already been reversed.");
   }
@@ -247,7 +293,7 @@ export async function reverseJournalEntry(
       lines: reversalLines,
     },
     actor,
-    runner
+    runner,
   );
 
   await runner.journalEntry.update({
@@ -263,4 +309,3 @@ export async function reverseJournalEntry(
 
   return reversal;
 }
-

@@ -1,6 +1,8 @@
 "use client";
 
 import * as React from "react";
+import {ReportRange,ReportExport} from "../report-tools";
+import {inr} from "@/lib/accounting/report-display";
 import Link from "next/link";
 import {
   ReceiptIndianRupee,
@@ -15,18 +17,20 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export default function GstCenterPage() {
+export default function GstCenterPage(){return <ReportRange monthly>{(start,end)=><Report start={start} end={end}/>}</ReportRange>}
+function Report({start,end}:{start:string;end:string}){
   const [activeTab, setActiveTab] = React.useState<"GSTR1" | "GSTR3B">("GSTR1");
   const [gstData, setGstData] = React.useState<any | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
 
   const loadData = async () => {
     setIsLoading(true);
+    setGstData(null);
     try {
-      const res = await fetch("/api/v1/accounting/reports/gst");
+      const res = await fetch("/api/v1/accounting/reports/gst?"+new URLSearchParams({startDate:start,endDate:end}));
       const data = await res.json();
       if (data.success) {
-        setGstData(data.data);
+        setGstData({...data.data,canExport:data.canExport});
       }
     } catch (err) {
       console.error("Failed to load GST reports", err);
@@ -39,11 +43,13 @@ export default function GstCenterPage() {
     loadData();
   }, []);
 
+  if(!gstData&&!isLoading)return <div role="alert">GST report unavailable. <Button onClick={loadData}>Retry</Button></div>;
   const gstr1 = gstData?.gstr1;
   const gstr3b = gstData?.gstr3b;
 
   return (
     <div className="space-y-6">
+      {gstData?.canExport && <ReportExport name={activeTab+"-"+start+"-"+end} disabled={isLoading||!gstData}/> }
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -58,9 +64,7 @@ export default function GstCenterPage() {
           </div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-[#0B1E36]">GST & Statutory Tax Center</h1>
-            <span className="text-xs px-2 py-0.5 rounded font-mono font-bold bg-orange-100 text-[#F26522]">
-              State Code: 33 (Tamil Nadu)
-            </span>
+            <span className="text-xs text-amber-800">Preparation only · Verify adjustments and opening ITC before filing</span>
           </div>
           <p className="text-sm text-slate-500">
             GSTR-1 Outward Supplies, GSTR-3B Monthly Return Summaries & Input Tax Credit (ITC)
@@ -117,41 +121,45 @@ export default function GstCenterPage() {
       {/* Tab 1: GSTR-1 */}
       {activeTab === "GSTR1" && (
         <div className="space-y-6">
-          {/* GSTR-1 KPI Summary */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <p data-summary className="text-xs text-slate-600">Totals include credit and debit notes. Invoice and HSN/SAC rows show amounts before adjustments.</p>
+          <div data-summary className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
               <span className="text-xs text-slate-500 uppercase">Total Taxable Value</span>
               <div className="text-xl font-bold text-[#0B1E36] mt-1">
-                ₹{gstr1 ? Number(gstr1.totalTaxableValue).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+                {inr(gstr1?.netTaxable)}
               </div>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-              <span className="text-xs text-slate-500 uppercase">CGST (9%)</span>
+              <span className="text-xs text-slate-500 uppercase">CGST</span>
               <div className="text-xl font-bold text-slate-800 mt-1">
-                ₹{gstr1 ? Number(gstr1.totalCgst).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+                {inr(gstr1?.netCgst)}
               </div>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-              <span className="text-xs text-slate-500 uppercase">SGST (9%)</span>
+              <span className="text-xs text-slate-500 uppercase">SGST</span>
               <div className="text-xl font-bold text-slate-800 mt-1">
-                ₹{gstr1 ? Number(gstr1.totalSgst).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+                {inr(gstr1?.netSgst)}
               </div>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-              <span className="text-xs text-slate-500 uppercase">IGST (18%)</span>
+              <span className="text-xs text-slate-500 uppercase">IGST</span>
               <div className="text-xl font-bold text-slate-800 mt-1">
-                ₹{gstr1 ? Number(gstr1.totalIgst).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+                {inr(gstr1?.netIgst)}
               </div>
             </div>
             <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
               <span className="text-xs text-slate-500 uppercase">Total Output Tax</span>
               <div className="text-xl font-bold text-[#F26522] mt-1">
-                ₹{gstr1 ? Number(gstr1.totalTax).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+                {inr(gstr1?.netTotalTax)}
               </div>
             </div>
           </div>
 
           {/* Outward Invoices Table */}
+          {gstr1 && [
+            {title:"Credit and debit notes",columns:["Note","Type","Invoice","Taxable","CGST","SGST","IGST"],rows:gstr1.creditDebitNotes?.map((n:any)=>[n.noteNumber,n.noteType,n.originalInvoiceNumber,n.taxableAmount,n.cgstAmount,n.sgstAmount,n.igstAmount])},
+            {title:"HSN / SAC summary",columns:["HSN / SAC","Quantity","Taxable","CGST","SGST","IGST"],rows:gstr1.hsnSummary?.map((n:any)=>[n.hsnSac,n.totalQty,n.taxableValue,n.cgstAmount,n.sgstAmount,n.igstAmount])}
+          ].map(section=>section.rows?.length>0&&<div key={section.title} className="overflow-auto rounded-xl border bg-white p-4"><h3 className="font-semibold">{section.title}</h3><table className="w-full text-left text-xs"><thead><tr>{section.columns.map(c=><th key={c} className="p-2">{c}</th>)}</tr></thead><tbody>{section.rows.map((row:string[],i:number)=><tr key={i}>{row.map((v,k)=><td key={k} className="p-2">{v}</td>)}</tr>)}</tbody></table></div>)}
           <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
             <h3 className="font-bold text-slate-800 text-sm">Table 4A / 4B: Outward Supplies (B2B & B2C)</h3>
             <div className="overflow-x-auto">
@@ -191,19 +199,19 @@ export default function GstCenterPage() {
                           {inv.placeOfSupply} {inv.isInterState ? "(Inter-State)" : "(Intra-State)"}
                         </td>
                         <td className="p-2.5 text-right font-mono font-medium">
-                          ₹{Number(inv.taxableAmount ?? inv.subtotal ?? 0).toFixed(2)}
+                          {inr(inv.taxableAmount ?? inv.subtotal)}
                         </td>
                         <td className="p-2.5 text-right font-mono text-slate-600">
-                          ₹{Number(inv.cgstAmount ?? inv.totalCgst ?? 0).toFixed(2)}
+                          {inr(inv.cgstAmount ?? inv.totalCgst)}
                         </td>
                         <td className="p-2.5 text-right font-mono text-slate-600">
-                          ₹{Number(inv.sgstAmount ?? inv.totalSgst ?? 0).toFixed(2)}
+                          {inr(inv.sgstAmount ?? inv.totalSgst)}
                         </td>
                         <td className="p-2.5 text-right font-mono text-slate-600">
-                          ₹{Number(inv.igstAmount ?? inv.totalIgst ?? 0).toFixed(2)}
+                          {inr(inv.igstAmount ?? inv.totalIgst)}
                         </td>
                         <td className="p-2.5 text-right font-mono font-bold text-[#0B1E36]">
-                          ₹{Number(inv.grandTotal ?? inv.totalAmount ?? 0).toFixed(2)}
+                          {inr(inv.grandTotal ?? inv.totalAmount)}
                         </td>
                       </tr>
                     ))
@@ -218,19 +226,19 @@ export default function GstCenterPage() {
       {/* Tab 2: GSTR-3B */}
       {activeTab === "GSTR3B" && (
         <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div data-summary className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* 3.1 Outward Taxable */}
             <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-2">
               <span className="text-xs font-semibold text-slate-500 uppercase">
                 3.1 Outward Taxable Supplies
               </span>
               <div className="text-2xl font-bold text-[#0B1E36]">
-                ₹{gstr3b ? Number(gstr3b.outwardTaxableSupplies.taxableValue).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+                {inr(gstr3b?.outwardTaxableSupplies?.taxableValue)}
               </div>
               <div className="text-xs text-slate-500 pt-2 border-t border-slate-100 flex justify-between">
                 <span>Output Tax Liability:</span>
                 <span className="font-bold text-[#F26522]">
-                  ₹{gstr3b ? Number(gstr3b.outwardTaxableSupplies.totalTax).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+                  {inr(gstr3b?.outwardTaxableSupplies?.totalTax)}
                 </span>
               </div>
             </div>
@@ -241,12 +249,12 @@ export default function GstCenterPage() {
                 4.0 Eligible Input Tax Credit (ITC)
               </span>
               <div className="text-2xl font-bold text-emerald-600">
-                ₹{gstr3b ? Number(gstr3b.eligibleItc.totalTax).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+                {inr(gstr3b?.eligibleItc?.totalTax)}
               </div>
               <div className="text-xs text-slate-500 pt-2 border-t border-slate-100 flex justify-between">
                 <span>Eligible Purchases:</span>
                 <span className="font-semibold text-slate-700">
-                  ₹{gstr3b ? Number(gstr3b.eligibleItc.taxableValue).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+                  {inr(gstr3b?.eligibleItc?.taxableValue)}
                 </span>
               </div>
             </div>
@@ -257,12 +265,12 @@ export default function GstCenterPage() {
                 5.1 Net GST Payable in Cash
               </span>
               <div className="text-2xl font-bold text-[#0B1E36]">
-                ₹{gstr3b ? Number(gstr3b.netTaxPayable).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+                {inr(gstr3b?.netTaxPayable)}
               </div>
               <div className="text-xs text-slate-500 pt-2 border-t border-slate-100 flex justify-between">
-                <span>Output Tax less Eligible ITC:</span>
+                <span>Estimated payment after credit allocation</span>
                 <span className="font-bold text-emerald-600">
-                  {gstr3b && Number(gstr3b.netTaxPayable) === 0 ? "Fully offset by ITC" : "Payable"}
+                  {gstr3b && Number(gstr3b.netTaxPayable) === 0 ? "No estimated payment" : "Payable"}
                 </span>
               </div>
             </div>
@@ -287,16 +295,16 @@ export default function GstCenterPage() {
                     (A) Outward Taxable Supplies (Output Tax)
                   </td>
                   <td className="p-3 text-right font-mono">
-                    ₹{gstr3b ? Number(gstr3b.outwardTaxableSupplies.igst).toFixed(2) : "0.00"}
+                    {inr(gstr3b?.outwardTaxableSupplies?.igst)}
                   </td>
                   <td className="p-3 text-right font-mono">
-                    ₹{gstr3b ? Number(gstr3b.outwardTaxableSupplies.cgst).toFixed(2) : "0.00"}
+                    {inr(gstr3b?.outwardTaxableSupplies?.cgst)}
                   </td>
                   <td className="p-3 text-right font-mono">
-                    ₹{gstr3b ? Number(gstr3b.outwardTaxableSupplies.sgst).toFixed(2) : "0.00"}
+                    {inr(gstr3b?.outwardTaxableSupplies?.sgst)}
                   </td>
                   <td className="p-3 text-right font-mono font-bold text-[#F26522]">
-                    ₹{gstr3b ? Number(gstr3b.outwardTaxableSupplies.totalTax).toFixed(2) : "0.00"}
+                    {inr(gstr3b?.outwardTaxableSupplies?.totalTax)}
                   </td>
                 </tr>
                 <tr>
@@ -304,25 +312,25 @@ export default function GstCenterPage() {
                     (B) Eligible Input Tax Credit (ITC Available)
                   </td>
                   <td className="p-3 text-right font-mono text-emerald-600">
-                    ₹{gstr3b ? Number(gstr3b.eligibleItc.igst).toFixed(2) : "0.00"}
+                    {inr(gstr3b?.eligibleItc?.igst)}
                   </td>
                   <td className="p-3 text-right font-mono text-emerald-600">
-                    ₹{gstr3b ? Number(gstr3b.eligibleItc.cgst).toFixed(2) : "0.00"}
+                    {inr(gstr3b?.eligibleItc?.cgst)}
                   </td>
                   <td className="p-3 text-right font-mono text-emerald-600">
-                    ₹{gstr3b ? Number(gstr3b.eligibleItc.sgst).toFixed(2) : "0.00"}
+                    {inr(gstr3b?.eligibleItc?.sgst)}
                   </td>
                   <td className="p-3 text-right font-mono font-bold text-emerald-600">
-                    ₹{gstr3b ? Number(gstr3b.eligibleItc.totalTax).toFixed(2) : "0.00"}
+                    {inr(gstr3b?.eligibleItc?.totalTax)}
                   </td>
                 </tr>
                 <tr className="bg-slate-50 font-bold">
                   <td className="p-3 text-slate-900">
-                    (C) Net Tax Payable in Cash = (A - B)
+                    (C) Estimated cash payable
                   </td>
-                  <td className="p-3 text-right font-mono" colSpan={3}></td>
+                  {["igst","cgst","sgst"].map(key=><td className="p-3 text-right font-mono" key={key}>{inr(gstr3b?.netPayable?.[key])}</td>)}
                   <td className="p-3 text-right font-mono text-base text-[#0B1E36]">
-                    ₹{gstr3b ? Number(gstr3b.netTaxPayable).toFixed(2) : "0.00"}
+                    {inr(gstr3b?.netTaxPayable)}
                   </td>
                 </tr>
               </tbody>

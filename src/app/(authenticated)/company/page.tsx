@@ -507,7 +507,7 @@ export default function CompanyProfilePage() {
             <CardHeader>
               <CardTitle>Official Contact Channels</CardTitle>
               <CardDescription>
-                Customer-facing contact information for automated WhatsApp document delivery and communications.
+                Contact details customers can use to reach your business.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">

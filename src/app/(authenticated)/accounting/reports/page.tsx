@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import {ReportRange,ReportExport} from "../report-tools";
 import Link from "next/link";
 import {
   Scale,
@@ -14,9 +15,12 @@ import {
   Clock,
   Building,
 } from "lucide-react";
+import { accountingSummary, inr, accountBalance } from "@/lib/accounting/report-display";
 import { Button } from "@/components/ui/button";
 
-export default function AccountingReportsPage() {
+export default function AccountingReportsPage(){return <ReportRange >{(start,end)=><Report start={start} end={end}/>}</ReportRange>}
+function Report({start,end}:{start:string;end:string}){
+  const [canExport,setCanExport]=React.useState(false);
   const [activeTab, setActiveTab] = React.useState<"TB" | "PNL" | "BS" | "AGEING">("TB");
   const [tb, setTb] = React.useState<any | null>(null);
   const [pnl, setPnl] = React.useState<any | null>(null);
@@ -26,35 +30,40 @@ export default function AccountingReportsPage() {
 
   const loadReports = async () => {
     setIsLoading(true);
-    try {
-      const [tbRes, pnlRes, bsRes, agRes] = await Promise.all([
-        fetch("/api/v1/accounting/reports/trial-balance"),
-        fetch("/api/v1/accounting/reports/profit-loss"),
-        fetch("/api/v1/accounting/reports/balance-sheet"),
-        fetch("/api/v1/accounting/reports/ageing"),
-      ]);
-      const tbData = await tbRes.json();
-      const pnlData = await pnlRes.json();
-      const bsData = await bsRes.json();
-      const agData = await agRes.json();
-
-      if (tbData.success) setTb(tbData.data);
-      if (pnlData.success) setPnl(pnlData.data);
-      if (bsData.success) setBs(bsData.data);
-      if (agData.success) setAgeing(agData.data);
-    } catch (err) {
-      console.error("Failed to load reports", err);
-    } finally {
-      setIsLoading(false);
-    }
+    const read = async (path: string) => {
+      try {
+        const response = await fetch("/api/v1/accounting/reports/"+path+(path.includes("?")?"&":"?")+new URLSearchParams({startDate:start,endDate:end,asOfDate:end}));
+        const result = await response.json();
+        if(path==="trial-balance")setCanExport(result.canExport===true);
+        return response.ok && result.success ? result.data : null;
+      } catch (err) {
+        console.error("Failed to load " + path, err);
+        return null;
+      }
+    };
+    const [trial, profit, balance, customers, suppliers] = await Promise.all([
+      read("trial-balance"),
+      read("profit-loss"),
+      read("balance-sheet"),
+      read("ageing?type=customer"),
+      read("ageing?type=supplier"),
+    ]);
+    setTb(trial);
+    setPnl(profit);
+    setBs(balance);
+    setAgeing({ customers, suppliers });
+    setIsLoading(false);
   };
 
   React.useEffect(() => {
     loadReports();
   }, []);
 
+  const summary = accountingSummary(tb, pnl, isLoading);
+
   return (
     <div className="space-y-6">
+      {canExport && <ReportExport name={activeTab+"-"+start+"-"+end} disabled={isLoading||!(activeTab==="TB"?tb:activeTab==="PNL"?pnl:activeTab==="BS"?bs:ageing?.customers&&ageing?.suppliers)}/> }
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -83,15 +92,7 @@ export default function AccountingReportsPage() {
             <RefreshCw className={`w-4 h-4 mr-2 ${isLoading ? "animate-spin" : ""}`} />
             Refresh
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => window.print()}
-            className="border-slate-300 text-slate-700"
-          >
-            <Printer className="w-4 h-4 mr-2" />
-            Print Report
-          </Button>
+
         </div>
       </div>
 
@@ -149,15 +150,15 @@ export default function AccountingReportsPage() {
           <div className="flex items-center justify-between pb-3 border-b border-slate-200">
             <div>
               <h2 className="text-base font-bold text-[#0B1E36]">Double-Entry Trial Balance</h2>
-              <p className="text-xs text-slate-400">As on {new Date().toLocaleDateString("en-IN")}</p>
+              <p className="text-xs text-slate-400">As of {end}</p>
             </div>
             <span
               className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold ${
-                tb?.isBalanced ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+                summary.balanced === null ? "bg-slate-100 text-slate-600" : summary.balanced ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
               }`}
             >
               <ShieldCheck className="w-4 h-4" />
-              {tb?.isBalanced ? "BALANCED (Σ Debits == Σ Credits)" : "UNBALANCED"}
+              {summary.balanceLabel}
             </span>
           </div>
 
@@ -173,23 +174,23 @@ export default function AccountingReportsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 font-mono">
-                {!tb?.rows || tb.rows.length === 0 ? (
+                {!tb?.items || tb.items.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="p-6 text-center text-slate-400 font-sans">
-                      No general ledger balances found. Click Seed Default Chart in Accounting Hub.
+                      {isLoading ? "Loading…" : tb?.items ? "No general ledger balances found." : "Trial balance unavailable."}
                     </td>
                   </tr>
                 ) : (
-                  tb.rows.map((row: any) => (
+                  tb.items.map((row: any) => (
                     <tr key={row.accountId} className="hover:bg-slate-50">
                       <td className="p-2.5 font-bold text-[#0B1E36]">{row.accountCode}</td>
                       <td className="p-2.5 font-sans font-medium text-slate-800">{row.accountName}</td>
-                      <td className="p-2.5 font-sans text-slate-500">{row.category}</td>
+                      <td className="p-2.5 font-sans text-slate-500">{row.accountCategory}</td>
                       <td className="p-2.5 text-right font-bold text-slate-800">
-                        {Number(row.debitAmount) > 0 ? `₹${Number(row.debitAmount).toFixed(2)}` : "-"}
+                        {inr(row.closingDebit)}
                       </td>
                       <td className="p-2.5 text-right font-bold text-slate-800">
-                        {Number(row.creditAmount) > 0 ? `₹${Number(row.creditAmount).toFixed(2)}` : "-"}
+                        {inr(row.closingCredit)}
                       </td>
                     </tr>
                   ))
@@ -201,10 +202,10 @@ export default function AccountingReportsPage() {
                     Total:
                   </td>
                   <td className="p-3 text-right text-sm text-[#0B1E36]">
-                    ₹{tb ? Number(tb.totalDebit).toFixed(2) : "0.00"}
+                    {summary.debits}
                   </td>
                   <td className="p-3 text-right text-sm text-[#0B1E36]">
-                    ₹{tb ? Number(tb.totalCredit).toFixed(2) : "0.00"}
+                    {summary.credits}
                   </td>
                 </tr>
               </tfoot>
@@ -228,10 +229,10 @@ export default function AccountingReportsPage() {
               <table className="w-full text-xs">
                 <tbody className="divide-y divide-slate-100">
                   {pnl?.incomeAccounts?.map((acc: any) => (
-                    <tr key={acc.accountId} className="py-1">
-                      <td className="py-2 text-slate-700">{acc.accountName}</td>
+                    <tr key={acc.code} className="py-1">
+                      <td className="py-2 text-slate-700">{acc.name}</td>
                       <td className="py-2 text-right font-mono font-bold text-emerald-700">
-                        ₹{Number(acc.amount).toFixed(2)}
+                        {inr(acc.amount)}
                       </td>
                     </tr>
                   ))}
@@ -240,7 +241,7 @@ export default function AccountingReportsPage() {
                   <tr>
                     <td className="py-2 text-emerald-900">Total Income:</td>
                     <td className="py-2 text-right font-mono text-emerald-900">
-                      ₹{pnl ? Number(pnl.totalIncome).toFixed(2) : "0.00"}
+                      {inr(pnl?.totalIncome)}
                     </td>
                   </tr>
                 </tfoot>
@@ -253,10 +254,10 @@ export default function AccountingReportsPage() {
               <table className="w-full text-xs">
                 <tbody className="divide-y divide-slate-100">
                   {pnl?.expenseAccounts?.map((acc: any) => (
-                    <tr key={acc.accountId} className="py-1">
-                      <td className="py-2 text-slate-700">{acc.accountName}</td>
+                    <tr key={acc.code} className="py-1">
+                      <td className="py-2 text-slate-700">{acc.name}</td>
                       <td className="py-2 text-right font-mono font-bold text-rose-700">
-                        ₹{Number(acc.amount).toFixed(2)}
+                        {inr(acc.amount)}
                       </td>
                     </tr>
                   ))}
@@ -265,7 +266,7 @@ export default function AccountingReportsPage() {
                   <tr>
                     <td className="py-2 text-rose-900">Total Expenses:</td>
                     <td className="py-2 text-right font-mono text-rose-900">
-                      ₹{pnl ? Number(pnl.totalExpenses).toFixed(2) : "0.00"}
+                      {inr(pnl?.totalExpenses)}
                     </td>
                   </tr>
                 </tfoot>
@@ -274,14 +275,14 @@ export default function AccountingReportsPage() {
           </div>
 
           {/* Net Profit Summary */}
-          <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex items-center justify-between">
-            <span className="text-base font-bold text-[#0B1E36]">NET PROFIT / (LOSS) FOR THE YEAR:</span>
+          <div data-summary className="bg-slate-50 p-4 rounded-xl border border-slate-200 flex items-center justify-between">
+            <span className="text-base font-bold text-[#0B1E36]">NET PROFIT / (LOSS) FOR THE PERIOD:</span>
             <span
               className={`text-xl font-bold font-mono ${
-                pnl && Number(pnl.netProfit) >= 0 ? "text-emerald-600" : "text-rose-600"
+                summary.profitClass
               }`}
             >
-              ₹{pnl ? Number(pnl.netProfit).toFixed(2) : "0.00"}
+              {summary.profit}
             </span>
           </div>
         </div>
@@ -301,11 +302,11 @@ export default function AccountingReportsPage() {
               <h3 className="font-bold text-blue-800 text-sm border-b pb-1">ASSETS (1000s)</h3>
               <table className="w-full text-xs">
                 <tbody className="divide-y divide-slate-100">
-                  {bs?.assetAccounts?.map((acc: any) => (
+                  {bs?.assets?.map((acc: any) => (
                     <tr key={acc.accountId}>
                       <td className="py-2 text-slate-700">{acc.accountName}</td>
                       <td className="py-2 text-right font-mono font-bold text-slate-800">
-                        ₹{Number(acc.amount).toFixed(2)}
+                        {accountBalance(acc, "debit")}
                       </td>
                     </tr>
                   ))}
@@ -314,7 +315,7 @@ export default function AccountingReportsPage() {
                   <tr>
                     <td className="py-2 text-blue-900">Total Assets:</td>
                     <td className="py-2 text-right font-mono text-blue-900 text-sm">
-                      ₹{bs ? Number(bs.totalAssets).toFixed(2) : "0.00"}
+                      {inr(bs?.totalAssets)}
                     </td>
                   </tr>
                 </tfoot>
@@ -327,11 +328,11 @@ export default function AccountingReportsPage() {
                 <h3 className="font-bold text-amber-800 text-sm border-b pb-1">LIABILITIES (2000s)</h3>
                 <table className="w-full text-xs">
                   <tbody className="divide-y divide-slate-100">
-                    {bs?.liabilityAccounts?.map((acc: any) => (
+                    {bs?.liabilities?.map((acc: any) => (
                       <tr key={acc.accountId}>
                         <td className="py-1.5 text-slate-700">{acc.accountName}</td>
                         <td className="py-1.5 text-right font-mono font-bold text-slate-800">
-                          ₹{Number(acc.amount).toFixed(2)}
+                          {accountBalance(acc, "credit")}
                         </td>
                       </tr>
                     ))}
@@ -340,7 +341,7 @@ export default function AccountingReportsPage() {
                     <tr>
                       <td className="py-1.5 text-amber-900">Total Liabilities:</td>
                       <td className="py-1.5 text-right font-mono text-amber-900">
-                        ₹{bs ? Number(bs.totalLiabilities).toFixed(2) : "0.00"}
+                        {inr(bs?.totalLiabilities)}
                       </td>
                     </tr>
                   </tfoot>
@@ -351,18 +352,18 @@ export default function AccountingReportsPage() {
                 <h3 className="font-bold text-purple-800 text-sm border-b pb-1">EQUITY & RESERVES (3000s)</h3>
                 <table className="w-full text-xs">
                   <tbody className="divide-y divide-slate-100">
-                    {bs?.equityAccounts?.map((acc: any) => (
+                    {bs?.equity?.map((acc: any) => (
                       <tr key={acc.accountId}>
                         <td className="py-1.5 text-slate-700">{acc.accountName}</td>
                         <td className="py-1.5 text-right font-mono font-bold text-slate-800">
-                          ₹{Number(acc.amount).toFixed(2)}
+                          {accountBalance(acc, "credit")}
                         </td>
                       </tr>
                     ))}
                     <tr>
-                      <td className="py-1.5 text-slate-700 font-medium">Current Period Net Profit:</td>
+                      <td className="py-1.5 text-slate-700 font-medium">Unclosed earnings:</td>
                       <td className="py-1.5 text-right font-mono font-bold text-emerald-600">
-                        ₹{bs ? Number(bs.currentPeriodProfit || 0).toFixed(2) : "0.00"}
+                        {inr(bs?.currentPeriodProfit)}
                       </td>
                     </tr>
                   </tbody>
@@ -370,17 +371,17 @@ export default function AccountingReportsPage() {
                     <tr>
                       <td className="py-1.5 text-purple-900">Total Equity:</td>
                       <td className="py-1.5 text-right font-mono text-purple-900">
-                        ₹{bs ? Number(bs.totalEquity).toFixed(2) : "0.00"}
+                        {inr(bs?.totalEquity)}
                       </td>
                     </tr>
                   </tfoot>
                 </table>
               </div>
 
-              <div className="pt-2 border-t-2 border-slate-400 flex justify-between font-bold text-sm text-[#0B1E36]">
+              <div data-summary className="pt-2 border-t-2 border-slate-400 flex justify-between font-bold text-sm text-[#0B1E36]">
                 <span>Total Liabilities & Equity:</span>
                 <span className="font-mono">
-                  ₹{bs ? (Number(bs.totalLiabilities) + Number(bs.totalEquity)).toFixed(2) : "0.00"}
+                  {inr(bs?.totalLiabilitiesAndEquity)}
                 </span>
               </div>
             </div>
@@ -391,6 +392,7 @@ export default function AccountingReportsPage() {
       {/* Tab 4: Ageing */}
       {activeTab === "AGEING" && (
         <div className="space-y-6">
+          <p data-summary className="text-xs text-slate-600">Currently outstanding items dated through {end}. Ageing uses the selected date and does not reconstruct earlier payments.</p>
           {/* Customer Receivables Ageing */}
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
             <h3 className="font-bold text-[#0B1E36] text-sm">
@@ -412,18 +414,18 @@ export default function AccountingReportsPage() {
                   {!ageing?.customers || ageing.customers.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="p-6 text-center text-slate-400 font-sans">
-                        No outstanding customer invoices found
+                        {isLoading ? "Loading…" : ageing?.customers ? "No outstanding customer invoices found" : "Customer ageing unavailable."}
                       </td>
                     </tr>
                   ) : (
                     ageing.customers.map((c: any) => (
                       <tr key={c.customerId} className="hover:bg-slate-50">
                         <td className="p-2.5 font-sans font-semibold text-slate-800">{c.customerName}</td>
-                        <td className="p-2.5 text-right text-emerald-600">₹{Number(c.days0To30).toFixed(2)}</td>
-                        <td className="p-2.5 text-right text-amber-600">₹{Number(c.days31To60).toFixed(2)}</td>
-                        <td className="p-2.5 text-right text-orange-600">₹{Number(c.days61To90).toFixed(2)}</td>
-                        <td className="p-2.5 text-right text-rose-600 font-bold">₹{Number(c.daysOver90).toFixed(2)}</td>
-                        <td className="p-2.5 text-right font-bold text-[#0B1E36]">₹{Number(c.totalOutstanding).toFixed(2)}</td>
+                        <td className="p-2.5 text-right text-emerald-600">{inr(c.bucket0_30)}</td>
+                        <td className="p-2.5 text-right text-amber-600">{inr(c.bucket31_60)}</td>
+                        <td className="p-2.5 text-right text-orange-600">{inr(c.bucket61_90)}</td>
+                        <td className="p-2.5 text-right text-rose-600 font-bold">{inr(c.bucket90Plus)}</td>
+                        <td className="p-2.5 text-right font-bold text-[#0B1E36]">{inr(c.totalOutstanding)}</td>
                       </tr>
                     ))
                   )}
@@ -453,18 +455,18 @@ export default function AccountingReportsPage() {
                   {!ageing?.suppliers || ageing.suppliers.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="p-6 text-center text-slate-400 font-sans">
-                        No outstanding supplier bills found
+                        {isLoading ? "Loading…" : ageing?.suppliers ? "No outstanding supplier bills found" : "Supplier ageing unavailable."}
                       </td>
                     </tr>
                   ) : (
                     ageing.suppliers.map((s: any) => (
                       <tr key={s.supplierId} className="hover:bg-slate-50">
                         <td className="p-2.5 font-sans font-semibold text-slate-800">{s.supplierName}</td>
-                        <td className="p-2.5 text-right text-slate-700">₹{Number(s.days0To30).toFixed(2)}</td>
-                        <td className="p-2.5 text-right text-amber-600">₹{Number(s.days31To60).toFixed(2)}</td>
-                        <td className="p-2.5 text-right text-orange-600">₹{Number(s.days61To90).toFixed(2)}</td>
-                        <td className="p-2.5 text-right text-rose-600 font-bold">₹{Number(s.daysOver90).toFixed(2)}</td>
-                        <td className="p-2.5 text-right font-bold text-slate-900">₹{Number(s.totalOutstanding).toFixed(2)}</td>
+                        <td className="p-2.5 text-right text-slate-700">{inr(s.bucket0_30)}</td>
+                        <td className="p-2.5 text-right text-amber-600">{inr(s.bucket31_60)}</td>
+                        <td className="p-2.5 text-right text-orange-600">{inr(s.bucket61_90)}</td>
+                        <td className="p-2.5 text-right text-rose-600 font-bold">{inr(s.bucket90Plus)}</td>
+                        <td className="p-2.5 text-right font-bold text-slate-900">{inr(s.totalOutstanding)}</td>
                       </tr>
                     ))
                   )}

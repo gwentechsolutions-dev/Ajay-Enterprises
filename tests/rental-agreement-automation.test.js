@@ -181,6 +181,17 @@ describe("Rental Agreement Automation & WhatsApp Sharing Suite", () => {
     assert.ok(uiContent.includes("handleOpenAmendModal"), "Must include versioned amendment dialog");
   });
 
+  test("agreement sharing uses the common icon and opens WhatsApp without automated dispatch", () => {
+    const page = fs.readFileSync("src/app/(authenticated)/rentals/agreements/page.tsx", "utf8");
+    assert.match(page, /<WhatsAppIcon /);
+    assert.match(page, /https:\/\/wa\.me\//);
+    assert.doesNotMatch(page, /whatsAppStatus|autoSendWhatsApp|send-whatsapp|MessageSquare/);
+    const approval = fs.readFileSync("src/app/api/v1/rentals/agreements/[id]/approve/route.ts", "utf8");
+    const service = fs.readFileSync("src/lib/rentals/agreement-service.ts", "utf8");
+    assert.doesNotMatch(approval + service, /await dispatchAgreementWhatsApp\(/);
+    assert.match(approval, /await generateAgreementPDFAndSave\(/);
+  });
+
   test("should verify agreement amendment API exists with versioning support", () => {
     const amendRoute = fs.readFileSync(path.resolve("src/app/api/v1/rentals/agreements/[id]/amend/route.ts"), "utf-8");
     assert.ok(amendRoute.includes("createRentalAgreementAmendment"), "Must import createRentalAgreementAmendment");

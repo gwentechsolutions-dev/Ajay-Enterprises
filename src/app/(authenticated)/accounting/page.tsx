@@ -14,8 +14,8 @@ import {
   ShieldCheck,
   CheckCircle2,
   RefreshCw,
-  Sparkles,
 } from "lucide-react";
+import { accountingSummary, inr } from "@/lib/accounting/report-display";
 import { Button } from "@/components/ui/button";
 import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
 
@@ -24,69 +24,38 @@ export default function AccountingDashboardPage() {
   const [pnl, setPnl] = React.useState<any | null>(null);
   const [gst, setGst] = React.useState<any | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
-  const [isSeeding, setIsSeeding] = React.useState(false);
-  const [message, setMessage] = React.useState<string | null>(null);
 
   const loadData = async (forceRefresh = false) => {
     if (forceRefresh) {
       setIsLoading(true);
       invalidateClientCache("/api/v1/accounting/reports");
     }
-    try {
-      const [tbData, pnlData, gstData] = await Promise.all([
-        fetchWithClientCache("/api/v1/accounting/reports/trial-balance", {
+    const read = async (path: string, update: (data: any) => void) => {
+      try {
+        const data = await fetchWithClientCache("/api/v1/accounting/reports/" + path, {
           forceRefresh,
           ttlMs: 30_000,
-          onBackgroundUpdate: (fresh) => setTb(fresh),
-        }),
-        fetchWithClientCache("/api/v1/accounting/reports/profit-loss", {
-          forceRefresh,
-          ttlMs: 30_000,
-          onBackgroundUpdate: (fresh) => setPnl(fresh),
-        }),
-        fetchWithClientCache("/api/v1/accounting/reports/gst", {
-          forceRefresh,
-          ttlMs: 30_000,
-          onBackgroundUpdate: (fresh) => setGst(fresh),
-        }),
-      ]);
-
-      if (tbData) setTb(tbData);
-      if (pnlData) setPnl(pnlData);
-      if (gstData) setGst(gstData);
-    } catch (err) {
-      console.error("Failed to load accounting dashboard data", err);
-    } finally {
-      setIsLoading(false);
-    }
+          onBackgroundUpdate: update,
+        });
+        update(data);
+      } catch (err) {
+        update(null);
+        console.error("Failed to load " + path, err);
+      }
+    };
+    await Promise.all([
+      read("trial-balance", setTb),
+      read("profit-loss", setPnl),
+      read("gst", setGst),
+    ]);
+    setIsLoading(false);
   };
 
   React.useEffect(() => {
     loadData();
   }, []);
 
-  const handleSeedChart = async () => {
-    setIsSeeding(true);
-    setMessage(null);
-    try {
-      const res = await fetch("/api/v1/accounting/seed", { method: "POST" });
-      const data = await res.json();
-      if (data.success) {
-        setMessage("Default Chart of Accounts initialized successfully!");
-        await loadData(true);
-      } else {
-        setMessage(data.error?.message || "Failed to initialize chart of accounts");
-      }
-    } catch (err: any) {
-      setMessage(err.message);
-    } finally {
-      setIsSeeding(false);
-    }
-  };
-
-  const netGstPayable = gst
-    ? Number(gst.gstr3b?.netTaxPayable || 0)
-    : 0;
+  const summary = accountingSummary(tb, pnl, isLoading);
 
   return (
     <div className="space-y-6">
@@ -94,7 +63,7 @@ export default function AccountingDashboardPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0B1E36] break-words">Accounting ERP</h1>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0B1E36] break-words">Financial Overview</h1>
             <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-100 text-emerald-800 whitespace-nowrap">
               Double-Entry General Ledger
             </span>
@@ -114,23 +83,8 @@ export default function AccountingDashboardPage() {
             <RefreshCw className={`w-4 h-4 mr-2 ${isLoading ? "animate-spin" : ""}`} />
             Refresh
           </Button>
-          <Button
-            size="sm"
-            onClick={handleSeedChart}
-            disabled={isSeeding}
-            className="bg-[#0B1E36] hover:bg-[#071322] text-white"
-          >
-            <Sparkles className="w-4 h-4 mr-2 text-[#F26522]" />
-            {isSeeding ? "Initializing..." : "Seed Default Chart"}
-          </Button>
         </div>
       </div>
-
-      {message && (
-        <div className="p-3 text-xs bg-emerald-50 text-emerald-700 rounded-md border border-emerald-200">
-          {message}
-        </div>
-      )}
 
       {/* Financial Health Overview */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -140,7 +94,7 @@ export default function AccountingDashboardPage() {
             <TrendingUp className="w-4 h-4 text-emerald-600" />
           </div>
           <div className="text-2xl font-bold text-[#0B1E36] mt-2">
-            ₹{pnl ? Number(pnl.totalIncome).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+            {inr(pnl?.totalIncome)}
           </div>
           <div className="text-xs text-slate-500 mt-1">Rental, sales & service income</div>
         </div>
@@ -151,35 +105,35 @@ export default function AccountingDashboardPage() {
             <TrendingDown className="w-4 h-4 text-rose-600" />
           </div>
           <div className="text-2xl font-bold text-rose-600 mt-2">
-            ₹{pnl ? Number(pnl.totalExpenses).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+            {inr(pnl?.totalExpenses)}
           </div>
           <div className="text-xs text-slate-500 mt-1">Direct, labour & administrative costs</div>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 uppercase">Net Profit / Margin</span>
+            <span className="text-xs font-medium text-slate-500 uppercase">Net Profit / Loss</span>
             <Scale className="w-4 h-4 text-blue-600" />
           </div>
           <div
             className={`text-2xl font-bold mt-2 ${
-              pnl && Number(pnl.netProfit) >= 0 ? "text-emerald-600" : "text-rose-600"
+              summary.profitClass
             }`}
           >
-            ₹{pnl ? Number(pnl.netProfit).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+            {summary.profit}
           </div>
           <div className="text-xs text-slate-500 mt-1">
-            {pnl && Number(pnl.netProfit) >= 0 ? "Operating surplus" : "Operating deficit"}
+            {summary.profitLabel}
           </div>
         </div>
 
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-500 uppercase">Net GST Liability</span>
+            <span className="text-xs font-medium text-slate-500 uppercase">Estimated GST This Month</span>
             <ReceiptIndianRupee className="w-4 h-4 text-[#F26522]" />
           </div>
           <div className="text-2xl font-bold text-[#0B1E36] mt-2">
-            ₹{netGstPayable.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
+            {inr(gst?.gstr3b?.netTaxPayable)}
           </div>
           <div className="text-xs text-slate-500 mt-1">Output tax minus eligible ITC</div>
         </div>
@@ -190,7 +144,7 @@ export default function AccountingDashboardPage() {
         <div className="flex items-center gap-3">
           <div
             className={`p-2 rounded-lg ${
-              tb?.isBalanced ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"
+              summary.balanced === null ? "bg-slate-100 text-slate-600" : summary.balanced ? "bg-emerald-50 text-emerald-600" : "bg-rose-50 text-rose-600"
             }`}
           >
             <ShieldCheck className="w-6 h-6" />
@@ -200,15 +154,14 @@ export default function AccountingDashboardPage() {
               General Ledger Double-Entry Invariant:
               <span
                 className={`text-xs px-2 py-0.5 rounded-full font-bold ${
-                  tb?.isBalanced ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
+                  summary.balanced === null ? "bg-slate-100 text-slate-600" : summary.balanced ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-800"
                 }`}
               >
-                {tb?.isBalanced ? "BALANCED (Σ Debits == Σ Credits)" : "UNBALANCED"}
+                {summary.balanceLabel}
               </span>
             </div>
             <div className="text-xs text-slate-500 mt-0.5">
-              Total Debits: ₹{tb ? Number(tb.totalDebit).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"} | Total Credits: ₹
-              {tb ? Number(tb.totalCredit).toLocaleString("en-IN", { minimumFractionDigits: 2 }) : "0.00"}
+              Total Debits: {summary.debits} | Total Credits: {summary.credits}
             </div>
           </div>
         </div>
@@ -233,7 +186,7 @@ export default function AccountingDashboardPage() {
             </div>
             <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#0B1E36] transition-transform group-hover:translate-x-1" />
           </div>
-          <h3 className="font-bold text-slate-800 group-hover:text-[#0B1E36]">General Ledger & Journals</h3>
+          <h3 className="font-bold text-slate-800 group-hover:text-[#0B1E36]">Ledger & Journal Entries</h3>
           <p className="text-xs text-slate-500 mt-1">
             Manual and auto-posted journal entries with strict debit-credit validation and audit trails.
           </p>
@@ -267,7 +220,7 @@ export default function AccountingDashboardPage() {
             </div>
             <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#0B1E36] transition-transform group-hover:translate-x-1" />
           </div>
-          <h3 className="font-bold text-slate-800 group-hover:text-[#0B1E36]">GST & Statutory Tax</h3>
+          <h3 className="font-bold text-slate-800 group-hover:text-[#0B1E36]">GST Reports</h3>
           <p className="text-xs text-slate-500 mt-1">
             GSTR-1 outward supplies, GSTR-3B monthly return summaries, and HSN/SAC rate masters.
           </p>
@@ -284,28 +237,13 @@ export default function AccountingDashboardPage() {
             </div>
             <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#0B1E36] transition-transform group-hover:translate-x-1" />
           </div>
-          <h3 className="font-bold text-slate-800 group-hover:text-[#0B1E36]">Financial Reports & Statements</h3>
+          <h3 className="font-bold text-slate-800 group-hover:text-[#0B1E36]">Financial Statements</h3>
           <p className="text-xs text-slate-500 mt-1">
             Trial Balance, Profit & Loss Statement, Balance Sheet, and Customer / Supplier Ageing.
           </p>
         </Link>
 
-        {/* Periods & FY Closing */}
-        <Link
-          href="/accounting/periods"
-          className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm hover:border-[#0B1E36] hover:shadow-md transition-all group"
-        >
-          <div className="flex items-center justify-between mb-3">
-            <div className="p-2.5 rounded-lg bg-rose-50 text-rose-700 group-hover:bg-[#0B1E36] group-hover:text-white transition-colors">
-              <Calendar className="w-5 h-5" />
-            </div>
-            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#0B1E36] transition-transform group-hover:translate-x-1" />
-          </div>
-          <h3 className="font-bold text-slate-800 group-hover:text-[#0B1E36]">Fiscal Years & Period Locks</h3>
-          <p className="text-xs text-slate-500 mt-1">
-            Monthly accounting period locks, historical audit freeze, and annual Financial Year closing.
-          </p>
-        </Link>
+
       </div>
     </div>
   );

@@ -1,3 +1,4 @@
+import { fiscalYearFor } from "./accounting/calendar";
 import { Prisma } from "@prisma/client";
 import { db } from "./db";
 
@@ -58,18 +59,7 @@ export type DocumentTypeId = (typeof DOCUMENT_TYPES)[number]["id"];
  * e.g. Nov 2026 -> "2026-27", Jan 2027 -> "2026-27", Apr 2027 -> "2027-28"
  */
 export function getCurrentFiscalYear(date: Date = new Date()): string {
-  const month = date.getMonth(); // 0-11 (Jan=0, Apr=3)
-  const fullYear = date.getFullYear();
-
-  if (month >= 3) {
-    // April (3) to December (11)
-    const nextYearShort = (fullYear + 1).toString().slice(-2);
-    return `${fullYear}-${nextYearShort}`;
-  } else {
-    // January (0) to March (2)
-    const currentYearShort = fullYear.toString().slice(-2);
-    return `${fullYear - 1}-${currentYearShort}`;
-  }
+  return fiscalYearFor(date);
 }
 
 /**

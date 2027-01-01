@@ -1,6 +1,10 @@
 "use client";
 
 import * as React from "react";
+import { SearchableCombobox } from "@/components/ui/searchable-combobox";
+import {fiscalYearFor} from "@/lib/accounting/calendar";
+import {inr} from "@/lib/accounting/report-display";
+import {useCurrentUser} from "@/lib/auth-context";
 import Link from "next/link";
 import {
   Calendar,
@@ -32,7 +36,21 @@ export default function AccountingPeriodsPage() {
 
   // Close FY Modal
   const [isCloseFyOpen, setIsCloseFyOpen] = React.useState(false);
-  const [closeFiscalYear, setCloseFiscalYear] = React.useState("2025-26");
+  const {role}=useCurrentUser();
+  const current=fiscalYearFor();
+  const [closeFiscalYear,setCloseFiscalYear]=React.useState(current);
+  const [closed,setClosed]=React.useState(false);
+  const [busy,setBusy]=React.useState(false);
+  const years=Array.from({length:15},(_,i)=>{const value=fiscalYearFor(new Date(Date.UTC(Number(current.slice(0,4))+1-i,6,1)));return {value,label:value}});
+  const prepare=async()=>{
+    setBusy(true);
+    try {
+      const res=await fetch("/api/v1/accounting/periods",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({fiscalYear:closeFiscalYear})});
+      const result=await res.json();
+      if(!result.success)throw Error(result.error?.message);
+      await loadData();
+    }catch(e:any){toast.error(e.message)}finally{setBusy(false)}
+  };
   const [retainedEarningsId, setRetainedEarningsId] = React.useState("");
   const [closeRemarks, setCloseRemarks] = React.useState("");
   const [isClosing, setIsClosing] = React.useState(false);
@@ -43,19 +61,19 @@ export default function AccountingPeriodsPage() {
     setIsLoading(true);
     try {
       const [pRes, aRes] = await Promise.all([
-        fetch("/api/v1/accounting/periods"),
+        fetch("/api/v1/accounting/periods?fiscalYear="+closeFiscalYear),
         fetch("/api/v1/accounting/accounts"),
       ]);
       const pData = await pRes.json();
       const aData = await aRes.json();
 
-      if (pData.success) setPeriods(pData.data || []);
+      if(!pData.success) throw Error(pData.error?.message); setPeriods(pData.data);setClosed(pData.closed);
       if (aData.success) {
-        const equity = (aData.data || []).filter((a: any) => a.category === "EQUITY");
+        const equity = (aData.data || []).filter((a: any) => a.accountCategory === "EQUITY");
         setAccounts(equity);
         const re = equity.find((a: any) => a.accountCode === "3020" || a.accountName.toLowerCase().includes("retained"));
         if (re) setRetainedEarningsId(re.id);
-        else if (equity.length > 0) setRetainedEarningsId(equity[0].id);
+        else setRetainedEarningsId("");
       }
     } catch (err) {
       console.error("Failed to load periods data", err);
@@ -65,8 +83,8 @@ export default function AccountingPeriodsPage() {
   };
 
   React.useEffect(() => {
-    loadData();
-  }, []);
+    setPeriods([]);setCloseResult(null);loadData();
+  }, [closeFiscalYear]);
 
   const handleToggleLock = async (periodId: string, currentStatus: boolean) => {
     try {
@@ -141,7 +159,9 @@ export default function AccountingPeriodsPage() {
             Accounting period locks, audit integrity seals, and annual financial year closing
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchableCombobox options={years} value={closeFiscalYear} disabled={isLoading||busy} allowClear={false} onChange={setCloseFiscalYear}/>
+          {closed ? <strong>Year closed</strong> : periods.length<12 && <Button size="sm" disabled={isLoading||busy} isLoading={busy} onClick={prepare}>Prepare 12 months</Button>}
           <Button
             variant="outline"
             size="sm"
@@ -154,7 +174,7 @@ export default function AccountingPeriodsPage() {
           </Button>
           <Button
             size="sm"
-            onClick={() => setIsCloseFyOpen(true)}
+            disabled={isLoading||busy||closed||closeFiscalYear>=current||role!=="OWNER"} onClick={() => setIsCloseFyOpen(true)}
             className="bg-rose-700 hover:bg-rose-800 text-white"
           >
             <Lock className="w-4 h-4 mr-2" />
@@ -209,10 +229,10 @@ export default function AccountingPeriodsPage() {
                     <td className="px-4 py-3 font-mono font-bold text-[#0B1E36]">{p.fiscalYear}</td>
                     <td className="px-4 py-3 font-semibold text-slate-800">{p.periodName}</td>
                     <td className="px-4 py-3 text-slate-600">
-                      {new Date(p.startDate).toLocaleDateString("en-IN")}
+                      {new Date(p.startDate).toLocaleDateString("en-IN",{timeZone:"Asia/Kolkata"})}
                     </td>
                     <td className="px-4 py-3 text-slate-600">
-                      {new Date(p.endDate).toLocaleDateString("en-IN")}
+                      {new Date(p.endDate).toLocaleDateString("en-IN",{timeZone:"Asia/Kolkata"})}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span
@@ -231,7 +251,7 @@ export default function AccountingPeriodsPage() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => handleToggleLock(p.id, p.isLocked)}
+                        disabled={closed||isLoading||busy} onClick={async()=>{setBusy(true);try{await handleToggleLock(p.id,p.isLocked)}finally{setBusy(false)}}}
                         className={`h-8 px-2 text-xs font-semibold ${
                           p.isLocked
                             ? "text-emerald-700 hover:bg-emerald-50"
@@ -273,7 +293,7 @@ export default function AccountingPeriodsPage() {
                 </div>
                 <div>
                   Net Profit Transferred:{" "}
-                  <span className="font-bold font-mono">₹{closeResult.netProfitOrLoss.toFixed(2)}</span>
+                  <span className="font-bold font-mono">{inr(closeResult.netProfitOrLoss)}</span>
                 </div>
                 <div>
                   Closing Journal Ref:{" "}
@@ -285,13 +305,7 @@ export default function AccountingPeriodsPage() {
               <>
                 <div>
                   <Label className="text-xs font-medium text-slate-700">Financial Year to Close *</Label>
-                  <Input
-                    value={closeFiscalYear}
-                    onChange={(e) => setCloseFiscalYear(e.target.value)}
-                    required
-                    placeholder="2025-26"
-                    className="mt-1 font-mono"
-                  />
+                  <Input value={closeFiscalYear} readOnly />
                   <p className="text-[11px] text-slate-400 mt-1">Format: YYYY-YY (e.g. 2025-26)</p>
                 </div>
 
@@ -299,18 +313,7 @@ export default function AccountingPeriodsPage() {
                   <Label className="text-xs font-medium text-slate-700">
                     Retained Earnings Account (EQUITY) *
                   </Label>
-                  <select
-                    value={retainedEarningsId}
-                    onChange={(e) => setRetainedEarningsId(e.target.value)}
-                    required
-                    className="w-full mt-1 h-10 px-3 text-sm bg-white border border-slate-300 rounded-md focus:ring-2 focus:ring-[#0B1E36]"
-                  >
-                    {accounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.accountCode} - {a.accountName}
-                      </option>
-                    ))}
-                  </select>
+                  <SearchableCombobox value={retainedEarningsId} onChange={setRetainedEarningsId} options={accounts.filter(a=>a.accountCode==="3020").map(a=>({value:a.id,label:a.accountCode+" · "+a.accountName}))} />
                 </div>
 
                 <div>

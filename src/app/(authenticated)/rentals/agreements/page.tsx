@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { WhatsAppIcon } from "@/components/ui/whatsapp-share-button";
+import { buildDocumentWhatsAppMessage } from "@/lib/whatsapp";
 import {
   FileText,
   Plus,
@@ -14,16 +16,13 @@ import {
   AlertCircle,
   X,
   Trash2,
-  Send,
   Printer,
   Copy,
-  ExternalLink,
   Edit3,
   Clock,
   ShieldCheck,
   Check,
   Phone,
-  MessageSquare,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,7 +60,6 @@ export default function RentalAgreementsPage() {
   const [paymentTerms, setPaymentTerms] = React.useState("Net 15 Days");
   const [specialTerms, setSpecialTerms] = React.useState("");
   const [orderReference, setOrderReference] = React.useState("");
-  const [autoSendWhatsApp, setAutoSendWhatsApp] = React.useState(true);
   const [items, setItems] = React.useState<
     Array<{ materialVariantId: string; quantity: string; agreedDailyRate: string; remarks: string }>
   >([]);
@@ -83,7 +81,6 @@ export default function RentalAgreementsPage() {
   const [whatsAppTarget, setWhatsAppTarget] = React.useState<any | null>(null);
   const [whatsAppPhone, setWhatsAppPhone] = React.useState("");
   const [whatsAppContactName, setWhatsAppContactName] = React.useState("");
-  const [isSendingWhatsApp, setIsSendingWhatsApp] = React.useState(false);
 
   // Copied link state
   const [copiedId, setCopiedId] = React.useState<string | null>(null);
@@ -280,7 +277,6 @@ export default function RentalAgreementsPage() {
         paymentTerms,
         specialTerms: specialTerms || null,
         orderReference: orderReference.trim() || null,
-        autoSendWhatsApp,
         items: items.map((it) => ({
           materialVariantId: it.materialVariantId,
           quantity: Number(it.quantity) || 0,
@@ -380,7 +376,7 @@ export default function RentalAgreementsPage() {
     setConfirmModal({
       isOpen: true,
       title: "Approve Rental Agreement",
-      description: `Are you sure you want to approve and activate Agreement ${agreementNumber}? Once approved, active rental dispatches can reference these agreed rates, and PDF & WhatsApp notifications are dispatched automatically.`,
+      description: `Are you sure you want to approve and activate Agreement ${agreementNumber}? Once approved, active rental dispatches can reference these agreed rates. You can share the agreement manually on WhatsApp.`,
       confirmText: "Approve & Activate",
       variant: "primary",
       onConfirm: async () => {
@@ -413,32 +409,6 @@ export default function RentalAgreementsPage() {
     setWhatsAppPhone(phone.replace(/\D/g, "").slice(-10));
     setWhatsAppContactName(agr.customer?.name || "");
     setWhatsAppModalOpen(true);
-  };
-
-  const handleSendWhatsAppNotification = async () => {
-    if (!whatsAppTarget) return;
-    setIsSendingWhatsApp(true);
-    try {
-      const res = await fetch(`/api/v1/rentals/agreements/${whatsAppTarget.id}/send-whatsapp`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          overrideRecipient: whatsAppPhone ? `91${whatsAppPhone.slice(-10)}` : undefined,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.success) {
-        toast.error(json.error?.message || "Failed to dispatch WhatsApp message.");
-        return;
-      }
-      toast.success(json.message || "WhatsApp message dispatched successfully!");
-      setWhatsAppModalOpen(false);
-      fetchAgreements(true);
-    } catch (err: any) {
-      toast.error(err.message || "Failed to dispatch WhatsApp notification.");
-    } finally {
-      setIsSendingWhatsApp(false);
-    }
   };
 
   const handleCopyAcknowledgeLink = (agr: any) => {
@@ -549,20 +519,19 @@ export default function RentalAgreementsPage() {
                 <th className="p-3.5">Effective Date</th>
                 <th className="p-3.5">Materials / Commitment</th>
                 <th className="p-3.5">Status</th>
-                <th className="p-3.5">WhatsApp</th>
                 <th className="p-3.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {isLoading ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400">
+                  <td colSpan={6} className="p-8 text-center text-slate-400">
                     Loading agreements...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-500">
+                  <td colSpan={6} className="p-8 text-center text-slate-500">
                     No rental agreements found matching criteria.
                   </td>
                 </tr>
@@ -635,26 +604,18 @@ export default function RentalAgreementsPage() {
                           {agr.status}
                         </span>
                         {agr.acknowledgedAt && (
-                          <div className="text-[10px] text-slate-400 mt-0.5 flex items-center gap-0.5">
-                            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                            Ack by {agr.acknowledgedBy?.split(" ")[0]}
+                          <div
+                            className="mt-1 flex items-center gap-1 whitespace-nowrap text-[11px] leading-4 text-slate-600"
+                            title={agr.acknowledgedBy || undefined}
+                          >
+                            <CheckCircle2 aria-hidden="true" className="h-3 w-3 shrink-0 text-emerald-600" />
+                            <span className="max-w-40 truncate">
+                              {agr.acknowledgedBy?.trim()
+                                ? `Ack by ${agr.acknowledgedBy.trim().split(/\s+/)[0]}`
+                                : "Acknowledged"}
+                            </span>
                           </div>
                         )}
-                      </td>
-                      <td className="p-3.5">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                            agr.whatsAppStatus === "DELIVERED"
-                              ? "bg-blue-100 text-blue-800"
-                              : agr.whatsAppStatus === "SENT"
-                              ? "bg-emerald-100 text-emerald-800"
-                              : agr.whatsAppStatus === "FAILED"
-                              ? "bg-red-100 text-red-800"
-                              : "bg-slate-100 text-slate-700"
-                          }`}
-                        >
-                          {agr.whatsAppStatus || "PENDING"}
-                        </span>
                       </td>
                       <td className="p-3.5 text-right">
                         <div className="flex items-center justify-end gap-1.5">
@@ -675,8 +636,9 @@ export default function RentalAgreementsPage() {
                             onClick={() => handleOpenWhatsAppModal(agr)}
                             className="p-1.5 rounded-lg border border-emerald-200 text-emerald-700 hover:bg-emerald-50 transition"
                             title="Share on WhatsApp"
+                            aria-label={`Share ${agr.agreementNumber} on WhatsApp`}
                           >
-                            <MessageSquare className="h-3.5 w-3.5" />
+                            <WhatsAppIcon className="h-4 w-4" />
                           </button>
 
                           {/* Copy Link */}
@@ -932,19 +894,6 @@ export default function RentalAgreementsPage() {
               </div>
             </div>
 
-            {/* Auto WhatsApp Option */}
-            <div className="bg-emerald-50/70 border border-emerald-200 p-3 rounded-lg flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="autoSendWhatsApp"
-                checked={autoSendWhatsApp}
-                onChange={(e) => setAutoSendWhatsApp(e.target.checked)}
-                className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
-              />
-              <label htmlFor="autoSendWhatsApp" className="text-xs text-emerald-950 font-medium cursor-pointer">
-                Automatically generate PDF & transmit agreement notification to customer registered WhatsApp number upon creation.
-              </label>
-            </div>
             </fieldset>
 
             <DialogFooter className="pt-3 border-t border-slate-200">
@@ -1144,7 +1093,7 @@ export default function RentalAgreementsPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="text-base font-bold text-[#0B1E36] flex items-center gap-2">
-              <MessageSquare className="w-5 h-5 text-emerald-600" />
+              <WhatsAppIcon className="h-5 w-5 shrink-0 text-emerald-600" />
               Share Rental Agreement on WhatsApp
             </DialogTitle>
           </DialogHeader>
@@ -1164,68 +1113,48 @@ export default function RentalAgreementsPage() {
               </div>
 
               <div>
-                <Label>Recipient WhatsApp Mobile Number (10 digits)</Label>
+                <Label htmlFor="agreement-phone">Recipient WhatsApp number (10 digits)</Label>
                 <div className="flex items-center gap-2 mt-1.5">
                   <span className="text-xs font-mono font-bold text-slate-500 bg-slate-100 px-2.5 py-2 rounded-lg border border-slate-200">
                     +91
                   </span>
                   <Input
+                    id="agreement-phone"
                     type="tel"
+                    inputMode="numeric"
                     value={whatsAppPhone}
-                    onChange={(e) => setWhatsAppPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, "");
+                      setWhatsAppPhone(digits.replace(/^(?:91|0)(?=\d{10}$)/, ""));
+                    }}
+                    aria-invalid={whatsAppPhone.length !== 10}
                     placeholder="9444012345"
                     className="h-9 text-xs font-mono"
                   />
                 </div>
               </div>
 
-              {/* Direct WhatsApp Web Link Fallback */}
-              {whatsAppPhone.length === 10 && (
-                <div className="bg-emerald-50 border border-emerald-200 p-3 rounded-xl text-xs space-y-2">
-                  <div className="font-bold text-emerald-900 flex items-center gap-1.5">
-                    <ExternalLink className="w-4 h-4 text-emerald-600" />
-                    Direct Browser Link (No API required):
-                  </div>
-                  <p className="text-emerald-800 text-[11px]">
-                    You can launch WhatsApp directly in your browser or phone with the pre-formatted agreement notification:
-                  </p>
-                  <a
-                    href={`https://wa.me/91${whatsAppPhone}?text=${encodeURIComponent(
-                      `AJAY ENTERPRISES - Centering Material Rental Agreement\n\n` +
-                      `Dear ${whatsAppContactName},\n` +
-                      `Formal Rental Agreement ${whatsAppTarget.agreementNumber} (Version ${whatsAppTarget.version}) for your construction site ${whatsAppTarget.customerSite?.siteName} has been generated.\n\n` +
-                      `Review & Acknowledge Online:\n` +
-                      `${typeof window !== "undefined" ? window.location.origin : "https://ajay-enterprises-gwen-tech.vercel.app"}/rentals/agreements/${whatsAppTarget.id}/acknowledge?token=${whatsAppTarget.acknowledgementToken}\n\n` +
-                      `Official Printable Document Slip:\n` +
-                      `${typeof window !== "undefined" ? window.location.origin : "https://ajay-enterprises-gwen-tech.vercel.app"}/api/v1/rentals/agreements/${whatsAppTarget.id}/print\n\n` +
-                      `Thank you for choosing AJAY ENTERPRISES!`
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-sm"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    Open in WhatsApp Web
-                  </a>
-                </div>
+              {whatsAppPhone.length !== 10 && (
+                <p role="alert" className="text-xs text-red-600">Enter a 10-digit mobile number.</p>
               )}
-
-              <DialogFooter className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setWhatsAppModalOpen(false)}
-                  className="text-xs"
-                >
-                  Close
+              <p className="text-xs text-slate-600">
+                Review the message in WhatsApp and tap Send to share the agreement and acknowledgement link.
+              </p>
+              <DialogFooter className="gap-2 border-t border-slate-200 pt-3">
+                <Button type="button" variant="outline" onClick={() => setWhatsAppModalOpen(false)}>
+                  Cancel
                 </Button>
                 <Button
                   type="button"
-                  onClick={handleSendWhatsAppNotification}
-                  disabled={isSendingWhatsApp || whatsAppPhone.length < 10}
-                  className="bg-[#0B1E36] hover:bg-[#071424] text-white text-xs font-semibold"
+                  disabled={whatsAppPhone.length !== 10}
+                  className="gap-2 bg-emerald-700 text-white hover:bg-emerald-800"
+                  onClick={() => {
+                    const message = buildDocumentWhatsAppMessage("AGREEMENT", whatsAppTarget, window.location.origin);
+                    window.open(`https://wa.me/91${whatsAppPhone}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
+                  }}
                 >
-                  {isSendingWhatsApp ? "Dispatching..." : "Send via INVENTRA API"}
+                  <WhatsAppIcon className="h-4 w-4" />
+                  Open WhatsApp
                 </Button>
               </DialogFooter>
             </div>

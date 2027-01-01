@@ -84,7 +84,6 @@ export async function POST(req: NextRequest) {
         specialTerms: input.specialTerms || undefined,
         notes: input.notes || undefined,
         orderReference: (input as any).orderReference || null,
-        autoSendWhatsApp: (input as any).autoSendWhatsApp ?? true,
         items: input.items.map((it) => ({
           materialVariantId: it.materialVariantId,
           agreedDailyRate: it.agreedDailyRate,
@@ -101,7 +100,6 @@ export async function POST(req: NextRequest) {
       {
         success: true,
         data: result.agreement,
-        whatsApp: result.whatsApp,
         message: result.message,
       },
       { status: 201 }

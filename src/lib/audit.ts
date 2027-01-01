@@ -74,6 +74,7 @@ export async function logAuditEvent(
       },
     });
   } catch (error) {
+    if (externalTx && params.module.toUpperCase() === "ACCOUNTING") throw error;
     // Non-blocking catch to ensure main business transaction isn't broken by audit logging failure, but log to stderr
     console.error("Failed to write audit event:", error);
   }

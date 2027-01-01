@@ -188,7 +188,7 @@ async function getWagesPayableBalance() {
     where: { accountCode: "2070" },
     include: {
       journalLines: {
-        where: { journalEntry: { status: "POSTED" } },
+        where: { journalEntry: { status: {in:["POSTED","REVERSED"]}, journalType: {not:"YEAR_END_CLOSING"}, } },
         select: { debitAmount: true, creditAmount: true },
       },
     },

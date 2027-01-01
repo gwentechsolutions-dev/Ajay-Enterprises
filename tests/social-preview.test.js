@@ -65,12 +65,16 @@ test("WhatsApp & Social Media Share URL Formatting", async (t) => {
     const doc = {
       id: "4e60f764-c1a9-48e4-b058-32f667462890",
       agreementNumber: "AGR-2026-0005",
+      version: 2,
+      acknowledgementToken: "test-token",
       customer: { name: "Brigade Enterprises" },
       customerSite: { siteName: "Brigade Gateway" },
       startDate: new Date("2026-10-01"),
       status: "ACTIVE",
     };
     const msg = buildDocumentWhatsAppMessage("AGREEMENT", doc, origin);
+    assert.ok(msg.includes("Version:* 2"));
+    assert.ok(msg.includes(`${origin}/rentals/agreements/${doc.id}/acknowledge?token=test-token`));
     assert.match(msg, /https:\/\/ajay-enterprises-gwen-tech\.vercel\.app\/slips\/agreements\/4e60f764-c1a9-48e4-b058-32f667462890/);
     assert.doesNotMatch(msg, /\/api\/v1\//);
   });

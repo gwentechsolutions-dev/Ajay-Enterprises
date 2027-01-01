@@ -1,3 +1,4 @@
+import { boundary, months, indiaDay } from "./calendar";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getCurrentFiscalYear } from "@/lib/document-series";
@@ -12,24 +13,21 @@ import { getCurrentFiscalYear } from "@/lib/document-series";
  * Reconciles closing debit and credit balances for all Chart of Accounts.
  */
 export async function getTrialBalance(asOfDate?: Date | string, fiscalYear?: string) {
-  const targetDate = asOfDate ? new Date(asOfDate) : new Date();
+  const targetDate = asOfDate ? boundary(asOfDate, true) : new Date();
   const fy = fiscalYear || getCurrentFiscalYear(targetDate);
+  const through = fiscalYear && targetDate > months(fy)[11].endDate ? months(fy)[11].endDate : targetDate;
 
   const accounts = await db.chartOfAccount.findMany({
-    where: { isActive: true },
+    where: { OR: [{ isActive: true }, { journalLines: { some: {} } }] },
     orderBy: { accountCode: "asc" },
   });
 
   const lines = await db.journalEntryLine.findMany({
     where: {
       journalEntry: {
-        status: "POSTED",
-        postingDate: { lte: targetDate },
+        status: { in: ["POSTED", "REVERSED"] },
+        postingDate: { lte: through },
       },
-      OR: [
-        { account: { accountCategory: { in: ["ASSET", "LIABILITY", "EQUITY"] } } },
-        { journalEntry: { fiscalYear: fy }, account: { accountCategory: { in: ["INCOME", "EXPENSE"] } } },
-      ],
     },
     include: {
       account: true,
@@ -41,8 +39,14 @@ export async function getTrialBalance(asOfDate?: Date | string, fiscalYear?: str
 
   const reportItems = accounts.map((acc) => {
     const accLines = lines.filter((l) => l.accountId === acc.id);
-    const lineDebits = accLines.reduce((sum, l) => sum.plus(new Prisma.Decimal(l.debitAmount)), new Prisma.Decimal(0));
-    const lineCredits = accLines.reduce((sum, l) => sum.plus(new Prisma.Decimal(l.creditAmount)), new Prisma.Decimal(0));
+    const lineDebits = accLines.reduce(
+      (sum, l) => sum.plus(new Prisma.Decimal(l.debitAmount)),
+      new Prisma.Decimal(0),
+    );
+    const lineCredits = accLines.reduce(
+      (sum, l) => sum.plus(new Prisma.Decimal(l.creditAmount)),
+      new Prisma.Decimal(0),
+    );
 
     // Calculate closing balance
     let closingDebit = new Prisma.Decimal(0);
@@ -83,7 +87,7 @@ export async function getTrialBalance(asOfDate?: Date | string, fiscalYear?: str
   const isBalanced = difference.isZero() || difference.equals(new Prisma.Decimal(0));
 
   return {
-    asOfDate: targetDate,
+    asOfDate: through,
     fiscalYear: fy,
     items: reportItems,
     totalDebitSum,
@@ -97,13 +101,15 @@ export async function getTrialBalance(asOfDate?: Date | string, fiscalYear?: str
  * 2. Profit & Loss Statement (Income Statement)
  */
 export async function getProfitAndLoss(startDate?: Date | string, endDate?: Date | string) {
-  const start = startDate ? new Date(startDate) : new Date(new Date().getFullYear(), 3, 1); // 1st April
-  const end = endDate ? new Date(endDate) : new Date();
+  const end = endDate ? boundary(endDate, true) : new Date();
+  const start = startDate ? boundary(startDate) : months(getCurrentFiscalYear(end))[0].startDate;
+  if (!(start <= end)) throw new Error("Invalid reporting interval");
 
   const lines = await db.journalEntryLine.findMany({
     where: {
       journalEntry: {
-        status: "POSTED",
+        status: { in: ["POSTED", "REVERSED"] },
+        journalType: { not: "YEAR_END_CLOSING" },
         postingDate: { gte: start, lte: end },
       },
       account: {
@@ -161,19 +167,31 @@ export async function getProfitAndLoss(startDate?: Date | string, endDate?: Date
  * Assets = Liabilities + Equity (including current period Net Profit)
  */
 export async function getBalanceSheet(asOfDate?: Date | string) {
-  const targetDate = asOfDate ? new Date(asOfDate) : new Date();
+  const targetDate = asOfDate ? boundary(asOfDate, true) : new Date();
   const trial = await getTrialBalance(targetDate);
-  const pnl = await getProfitAndLoss(undefined, targetDate);
+  // Only unclosed earnings belong here. Closing journals already transfer earnings into equity.
+  const unclosed = trial.items
+    .filter((i) => ["INCOME", "EXPENSE"].includes(i.accountCategory))
+    .reduce((sum, i) => sum.plus(i.closingCredit).minus(i.closingDebit), new Prisma.Decimal(0));
 
   const assetItems = trial.items.filter((i) => i.accountCategory === "ASSET");
   const liabilityItems = trial.items.filter((i) => i.accountCategory === "LIABILITY");
   const equityItems = trial.items.filter((i) => i.accountCategory === "EQUITY");
 
-  const totalAssets = assetItems.reduce((acc, i) => acc.plus(i.closingDebit).minus(i.closingCredit), new Prisma.Decimal(0));
-  const totalLiabilities = liabilityItems.reduce((acc, i) => acc.plus(i.closingCredit).minus(i.closingDebit), new Prisma.Decimal(0));
-  const baseEquity = equityItems.reduce((acc, i) => acc.plus(i.closingCredit).minus(i.closingDebit), new Prisma.Decimal(0));
+  const totalAssets = assetItems.reduce(
+    (acc, i) => acc.plus(i.closingDebit).minus(i.closingCredit),
+    new Prisma.Decimal(0),
+  );
+  const totalLiabilities = liabilityItems.reduce(
+    (acc, i) => acc.plus(i.closingCredit).minus(i.closingDebit),
+    new Prisma.Decimal(0),
+  );
+  const baseEquity = equityItems.reduce(
+    (acc, i) => acc.plus(i.closingCredit).minus(i.closingDebit),
+    new Prisma.Decimal(0),
+  );
 
-  const totalEquity = baseEquity.plus(pnl.netProfitOrLoss);
+  const totalEquity = baseEquity.plus(unclosed);
   const totalLiabilitiesAndEquity = totalLiabilities.plus(totalEquity);
   const difference = totalAssets.minus(totalLiabilitiesAndEquity).abs();
   const isBalanced = difference.isZero() || difference.equals(new Prisma.Decimal(0));
@@ -183,7 +201,7 @@ export async function getBalanceSheet(asOfDate?: Date | string) {
     assets: assetItems,
     liabilities: liabilityItems,
     equity: equityItems,
-    currentPeriodProfit: pnl.netProfitOrLoss,
+    currentPeriodProfit: unclosed,
     totalAssets,
     totalLiabilities,
     totalEquity,
@@ -197,10 +215,11 @@ export async function getBalanceSheet(asOfDate?: Date | string) {
  * 4. Customer Outstanding Ageing (0-30, 31-60, 61-90, 90+ days)
  */
 export async function getCustomerAgeing(asOfDate?: Date | string) {
-  const now = asOfDate ? new Date(asOfDate) : new Date();
+  const now = asOfDate ? boundary(asOfDate, true) : new Date();
 
   const unpaidInvoices = await db.invoice.findMany({
     where: {
+      invoiceDate: { lte: now },
       status: { in: ["ISSUED", "POSTED"] },
       paymentStatus: { in: ["UNPAID", "PARTIAL"] },
       outstandingAmount: { gt: 0 },
@@ -265,10 +284,11 @@ export async function getCustomerAgeing(asOfDate?: Date | string) {
  * 5. Supplier Outstanding Ageing
  */
 export async function getSupplierAgeing(asOfDate?: Date | string) {
-  const now = asOfDate ? new Date(asOfDate) : new Date();
+  const now = asOfDate ? boundary(asOfDate, true) : new Date();
 
   const unpaidBills = await db.purchaseBill.findMany({
     where: {
+      billDate: { lte: now },
       status: { in: ["APPROVED", "POSTED"] },
       paymentStatus: { in: ["UNPAID", "PARTIAL"] },
       outstandingAmount: { gt: 0 },
@@ -334,8 +354,9 @@ export async function getSupplierAgeing(asOfDate?: Date | string) {
  * Includes outward invoices, Table 9B Credit/Debit Note adjustments, and HSN summary.
  */
 export async function getGstr1Summary(startDate?: Date | string, endDate?: Date | string) {
-  const start = startDate ? new Date(startDate) : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-  const end = endDate ? new Date(endDate) : new Date();
+  const end = endDate ? boundary(endDate, true) : new Date();
+  const start = startDate ? boundary(startDate) : boundary(indiaDay(end).slice(0, 7) + "-01");
+  if (!(start <= end)) throw new Error("Invalid reporting interval");
 
   const invoices = await db.invoice.findMany({
     where: {
@@ -429,7 +450,10 @@ export async function getGstr1Summary(startDate?: Date | string, endDate?: Date 
       hsnSummaryMap[code].cgstAmount = hsnSummaryMap[code].cgstAmount.plus(it.cgstAmount);
       hsnSummaryMap[code].sgstAmount = hsnSummaryMap[code].sgstAmount.plus(it.sgstAmount);
       hsnSummaryMap[code].igstAmount = hsnSummaryMap[code].igstAmount.plus(it.igstAmount);
-      hsnSummaryMap[code].totalTax = hsnSummaryMap[code].totalTax.plus(it.cgstAmount).plus(it.sgstAmount).plus(it.igstAmount);
+      hsnSummaryMap[code].totalTax = hsnSummaryMap[code].totalTax
+        .plus(it.cgstAmount)
+        .plus(it.sgstAmount)
+        .plus(it.igstAmount);
     }
   }
 
@@ -506,8 +530,9 @@ export async function getGstr1Summary(startDate?: Date | string, endDate?: Date 
  * Reconciles outward liability (less credit notes) against eligible ITC and Table 4(D) blocked credits.
  */
 export async function getGstr3bSummary(startDate?: Date | string, endDate?: Date | string) {
-  const start = startDate ? new Date(startDate) : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-  const end = endDate ? new Date(endDate) : new Date();
+  const end = endDate ? boundary(endDate, true) : new Date();
+  const start = startDate ? boundary(startDate) : boundary(indiaDay(end).slice(0, 7) + "-01");
+  if (!(start <= end)) throw new Error("Invalid reporting interval");
 
   // Outward Supplies (Invoices)
   const outward = await db.invoice.aggregate({
@@ -599,10 +624,14 @@ export async function getGstr3bSummary(startDate?: Date | string, endDate?: Date
   const inIgst = inwardEligible._sum.igstAmount || new Prisma.Decimal(0);
 
   // Net Tax Payable
-  const netCgstPayable = outCgst.minus(inCgst);
-  const netSgstPayable = outSgst.minus(inSgst);
-  const netIgstPayable = outIgst.minus(inIgst);
-  const totalNetPayable = netCgstPayable.plus(netSgstPayable).plus(netIgstPayable);
+  const [netCgstPayable, netSgstPayable, netIgstPayable] = offsetTax(
+    [outCgst, outSgst, outIgst],
+    [inCgst, inSgst, inIgst],
+  );
+  const totalNetPayable = [netCgstPayable, netSgstPayable, netIgstPayable].reduce(
+    (sum, v) => (v.gt(0) ? sum.plus(v) : sum),
+    new Prisma.Decimal(0),
+  );
 
   return {
     periodStart: start,
@@ -666,3 +695,22 @@ export async function getGstr3bSummary(startDate?: Date | string, endDate?: Date
   };
 }
 
+// Current-period estimate. Apply IGST first, then own-head credits, then residual IGST liability.
+export function offsetTax(output: Prisma.Decimal[], input: Prisma.Decimal[]) {
+  const due = output.map((v) => Prisma.Decimal.max(0, v));
+  const credit = input.map((v) => Prisma.Decimal.max(0, v));
+  for (const [from, to] of [
+    [2, 2],
+    [2, 0],
+    [2, 1],
+    [0, 0],
+    [1, 1],
+    [0, 2],
+    [1, 2],
+  ]) {
+    const used = Prisma.Decimal.min(credit[from], due[to]);
+    due[to] = due[to].minus(used);
+    credit[from] = credit[from].minus(used);
+  }
+  return due.map((v, i) => v.minus(credit[i]));
+}

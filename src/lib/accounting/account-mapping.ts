@@ -371,7 +371,7 @@ export async function getAllCashAndBankLedger(
       journalLines: {
         where: {
           journalEntry: {
-            status: "POSTED",
+            status: {in:["POSTED","REVERSED"]},
             postingDate: { lte: targetDate },
           },
         },
@@ -443,7 +443,7 @@ export async function getPostedAccountBalance(
     where: {
       accountId: acc.id,
       journalEntry: {
-        status: "POSTED",
+        status: {in:["POSTED","REVERSED"]},
         postingDate: { lte: targetDate },
       },
     },
@@ -509,7 +509,7 @@ export async function getOperationalExpenseLedger(
     where: {
       accountId: { in: targetAccountIds },
       journalEntry: {
-        status: "POSTED",
+        status: {in:["POSTED","REVERSED"]},
         postingDate: { gte: startDate, lte: endDate },
       },
     },

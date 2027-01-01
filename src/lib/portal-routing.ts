@@ -60,6 +60,7 @@ export function isNavItemAllowedForRole(role?: string | null, href?: string): bo
   if (!role) return false;
   const upper = role.toUpperCase();
 
+  if (href === "/accounting/periods") return ["OWNER", "ACCOUNTANT"].includes(upper);
   // 1. Executive / Super Admin / Administrator: Universal access
   if (["OWNER", "ADMINISTRATOR", "ADMIN"].includes(upper)) {
     return true;
@@ -196,6 +197,7 @@ export function isRouteAllowedForRole(role?: string | null, pathname?: string | 
   const cleanPath = pathname.split("?")[0] || "/";
   const upper = role.toUpperCase();
 
+  if (/^\/accounting\/periods(?:\/|$)/.test(cleanPath)) return ["OWNER","ACCOUNTANT"].includes(upper);
   // Self-service password change is available to every authenticated user
   if (cleanPath === "/change-password" || cleanPath.startsWith("/change-password/")) {
     return true;

@@ -381,7 +381,8 @@ async function getMonthlyTrendHistory(monthsCount = 6) {
     db.journalEntryLine.findMany({
       where: {
         journalEntry: {
-          status: "POSTED",
+          status: {in:["POSTED","REVERSED"]},
+          journalType: {not:"YEAR_END_CLOSING"},
           postingDate: { gte: startDate, lte: now },
         },
         account: {

@@ -308,6 +308,7 @@ export function buildDocumentWhatsAppMessage(
       msg += `Thank you for choosing *AJAY ENTERPRISES*.\n\n`;
       msg += `Your material rental agreement details for *${siteName}* have been generated:\n\n`;
       msg += `• *Agreement #:* ${agrNum}\n`;
+      if (doc.version) msg += `• *Version:* ${doc.version}\n`;
       msg += `• *Construction Site:* ${siteName}\n`;
       msg += `• *Commencement Date:* ${date}\n`;
       msg += `• *Materials Configured:* ${itemsCount} material items\n`;
