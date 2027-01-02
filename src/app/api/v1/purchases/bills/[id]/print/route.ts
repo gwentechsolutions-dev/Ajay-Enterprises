@@ -121,10 +121,25 @@ export async function GET(
     .totals-table { width: 45%; margin-left: auto; border-collapse: collapse; font-size: 10pt; margin-bottom: 16px; }
     .totals-table td { padding: 4px 8px; }
     .grand-total { font-size: 12pt; font-weight: 800; color: #0B1E36; border-top: 2px solid #0B1E36; }
+    .table-scroll { width: 100%; }
+    @media screen and (max-width: 768px) {
+      body { padding: 0; font-size: 9.5pt; overflow-x: hidden; }
+      .sheet-container { max-width: 100%; margin: 0; padding: 14px 12px 24px; border: none; border-radius: 0; box-shadow: none; overflow-x: hidden; }
+      .header-table, .header-table > tbody, .header-table > tbody > tr, .header-table > tbody > tr > td,
+      .info-grid, .info-grid > tbody, .info-grid > tbody > tr, .info-grid > tbody > tr > td { display: block; width: 100% !important; text-align: left !important; }
+      .header-table > tbody > tr > td:last-child { margin-top: 10px; }
+      .info-grid > tbody > tr > td:empty { display: none; height: 0; }
+      .info-box { margin-bottom: 10px; }
+      .company-title { font-size: 16pt; }
+      .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .table-scroll > .item-table { min-width: 560px; }
+      .totals-table { width: 100%; }
+    }
     @media print {
       body { background: transparent !important; padding: 0 !important; }
       .sheet-container { border: none !important; box-shadow: none !important; padding: 0 !important; max-width: 100% !important; }
       .no-print { display: none !important; }
+      .table-scroll { overflow: visible !important; }
     }
   </style>
 </head>
@@ -171,6 +186,7 @@ export async function GET(
       </tr>
     </table>
 
+    <div class="table-scroll">
     <table class="item-table">
       <thead>
         <tr>
@@ -200,6 +216,7 @@ export async function GET(
           .join("")}
       </tbody>
     </table>
+    </div>
 
     <table class="totals-table">
       <tr>

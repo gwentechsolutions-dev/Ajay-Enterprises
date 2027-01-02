@@ -418,7 +418,7 @@ export default function SuppliersPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="supGstin">GSTIN</Label>
                 <Input
@@ -563,7 +563,7 @@ export default function SuppliersPage() {
               <div className="text-xs font-bold text-slate-800 uppercase tracking-wide">
                 Bank & Payment Details (Optional)
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <Input
                   name="bankName"
                   maxLength={100}

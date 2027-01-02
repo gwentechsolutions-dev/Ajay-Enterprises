@@ -442,8 +442,8 @@ export default function PurchasesPage() {
 
       {/* Filters & Search */}
       <Card className="border-slate-200">
-        <CardContent className="pt-6">
-          <div className="flex flex-col sm:flex-row gap-4 justify-between items-center">
+        <CardContent className="p-4 sm:pt-6">
+          <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-between items-stretch sm:items-center">
             <div className="relative w-full sm:w-80">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <Input
@@ -453,9 +453,9 @@ export default function PurchasesPage() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
               <span className="text-xs font-medium text-slate-500">Status:</span>
-              <div className="flex flex-wrap gap-1">
+              <div className="grid grid-cols-2 sm:flex gap-2 sm:gap-1 w-full sm:w-auto">
                 {["ALL", "DRAFT", "APPROVED", "PARTIALLY_RECEIVED", "COMPLETED"].map((st) => (
                   <Button
                     key={st}
@@ -464,11 +464,11 @@ export default function PurchasesPage() {
                     onClick={() => setStatusFilter(st)}
                     className={
                       statusFilter === st
-                        ? "bg-[#0B1E36] text-white text-xs h-8"
-                        : "text-slate-600 text-xs h-8"
+                        ? "bg-[#0B1E36] text-white text-xs h-9 sm:h-8 w-full sm:w-auto justify-center whitespace-nowrap"
+                        : "text-slate-600 text-xs h-9 sm:h-8 w-full sm:w-auto justify-center whitespace-nowrap"
                     }
                   >
-                    {st}
+                    {st === "PARTIALLY_RECEIVED" ? "PARTIAL" : st}
                   </Button>
                 ))}
               </div>

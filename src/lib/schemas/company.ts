@@ -53,34 +53,118 @@ export const companyAddressSchema = z.object({
 
 export type CompanyAddressInput = z.infer<typeof companyAddressSchema>;
 
-export const bankAccountSchema = z
-  .object({
-    bankName: z.string().min(2, "Bank name is required"),
-    accountHolderName: z.string().min(2, "Account holder name is required"),
-    accountNumber: z
-      .string()
-      .min(9, "Account number must be at least 9 digits")
-      .max(25, "Account number too long")
-      .regex(/^[0-9A-Za-z]+$/, "Account number must be alphanumeric"),
-    confirmAccountNumber: z.string().min(1, "Please confirm the account number"),
-    ifscCode: IndianIFSCCodeSchema,
-    branchName: z.string().optional().or(z.literal("")),
-    accountType: z.enum(["CURRENT", "SAVINGS", "OVERDRAFT"]),
-    upiId: z
-      .string()
-      .regex(/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/, "Invalid UPI ID format (e.g. ajay@okaxis)")
-      .optional()
-      .or(z.literal("")),
-    qrAssetUrl: z.string().optional().or(z.literal("")),
-    isPrimary: z.boolean().default(false),
-    isActive: z.boolean().default(true),
-  })
-  .refine((data) => data.accountNumber === data.confirmAccountNumber, {
-    message: "Account numbers do not match",
-    path: ["confirmAccountNumber"],
-  });
+const upiIdField = z
+  .string()
+  .regex(/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/, "Invalid UPI ID format (e.g. ajay@okaxis)")
+  .optional()
+  .or(z.literal(""));
+
+const bankAccountBaseSchema = z.object({
+  label: z.string().max(80, "Label too long").optional().or(z.literal("")),
+  paymentMode: z.enum(["BANK_ONLY", "UPI_ONLY", "BANK_AND_UPI"]).default("BANK_AND_UPI"),
+  bankName: z.string().optional().or(z.literal("")),
+  accountHolderName: z.string().optional().or(z.literal("")),
+  accountNumber: z.string().optional().or(z.literal("")),
+  confirmAccountNumber: z.string().optional().or(z.literal("")),
+  ifscCode: z.string().optional().or(z.literal("")),
+  branchName: z.string().optional().or(z.literal("")),
+  accountType: z.enum(["CURRENT", "SAVINGS", "OVERDRAFT"]).default("CURRENT"),
+  upiId: upiIdField,
+  upiMobile: OptionalIndianMobileSchema,
+  qrAssetUrl: z.string().optional().or(z.literal("")),
+  isPrimary: z.boolean().default(false),
+  isActive: z.boolean().default(true),
+});
+
+function validateBankAccountConditional(
+  data: z.infer<typeof bankAccountBaseSchema>,
+  ctx: z.RefinementCtx,
+  requireConfirm: boolean
+) {
+  const bankRequired = data.paymentMode !== "UPI_ONLY";
+  const hasUpi = Boolean(data.upiId?.trim() || data.upiMobile?.trim());
+
+  if (data.paymentMode === "UPI_ONLY" && !hasUpi) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Provide a GPay / UPI mobile number or a UPI ID",
+      path: ["upiMobile"],
+    });
+  }
+
+  if (bankRequired) {
+    if (!data.bankName || data.bankName.trim().length < 2) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Bank name is required",
+        path: ["bankName"],
+      });
+    }
+    if (!data.accountHolderName || data.accountHolderName.trim().length < 2) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Account holder name is required",
+        path: ["accountHolderName"],
+      });
+    }
+    const acc = data.accountNumber?.trim() || "";
+    if (!acc || acc.length < 9 || acc.length > 25 || !/^[0-9A-Za-z]+$/.test(acc)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Account number must be 9-25 alphanumeric characters",
+        path: ["accountNumber"],
+      });
+    }
+    if (requireConfirm && acc !== (data.confirmAccountNumber?.trim() || "")) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Account numbers do not match",
+        path: ["confirmAccountNumber"],
+      });
+    }
+    const ifsc = data.ifscCode?.trim().toUpperCase() || "";
+    if (!IndianIFSCCodeSchema.safeParse(ifsc).success) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Enter a valid 11-character IFSC code (e.g. HDFC0001234)",
+        path: ["ifscCode"],
+      });
+    }
+  } else if (data.ifscCode?.trim()) {
+    const ifsc = data.ifscCode.trim().toUpperCase();
+    if (!IndianIFSCCodeSchema.safeParse(ifsc).success) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Enter a valid 11-character IFSC code (e.g. HDFC0001234)",
+        path: ["ifscCode"],
+      });
+    }
+  }
+}
+
+export const bankAccountSchema = bankAccountBaseSchema.superRefine((data, ctx) =>
+  validateBankAccountConditional(data, ctx, true)
+);
+
+export const bankAccountPatchSchema = z.object({
+  id: z.string().uuid("Valid account ID is required"),
+  label: z.string().max(80).optional().or(z.literal("")),
+  paymentMode: z.enum(["BANK_ONLY", "UPI_ONLY", "BANK_AND_UPI"]).optional(),
+  bankName: z.string().optional().or(z.literal("")),
+  accountHolderName: z.string().optional().or(z.literal("")),
+  accountNumber: z.string().optional().or(z.literal("")),
+  ifscCode: z.string().optional().or(z.literal("")),
+  branchName: z.string().optional().or(z.literal("")),
+  accountType: z.enum(["CURRENT", "SAVINGS", "OVERDRAFT"]).optional(),
+  upiId: upiIdField,
+  upiMobile: OptionalIndianMobileSchema,
+  qrAssetUrl: z.string().optional().or(z.literal("")),
+  isPrimary: z.boolean().optional(),
+  isActive: z.boolean().optional(),
+});
 
 export type BankAccountInput = z.infer<typeof bankAccountSchema>;
+export type BankAccountPatchInput = z.infer<typeof bankAccountPatchSchema>;
 
 export const signatorySchema = z.object({
   name: z.string().min(2, "Signatory full name is required"),

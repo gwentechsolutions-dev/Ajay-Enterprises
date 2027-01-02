@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
         status,
       },
       include: {
-        customer: { select: { id: true, name: true, customerCode: true } },
+        customer: { select: { id: true, name: true, customerCode: true, gstStatus: true, gstin: true } },
         customerSite: { select: { id: true, siteName: true, siteCode: true } },
         rentalAgreement: { select: { id: true, agreementNumber: true } },
         invoices: { select: { id: true, invoiceNumber: true, status: true } },

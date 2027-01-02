@@ -402,30 +402,32 @@ export default function CustomerDetailPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0 overflow-x-hidden">
       {/* Top Breadcrumb & Actions */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="flex items-center gap-3">
-        <Link className="inline-flex mr-2 text-xs font-semibold text-[#0B1E36]" href={"/accounting/gst?customer="+id}>GST statement</Link>
-          <Link href="/customers">
-            <Button variant="outline" size="sm" className="h-8 w-8 p-0 rounded-lg">
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
-          </Link>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 min-w-0 w-full sm:w-auto">
+          <div className="flex items-center gap-2 shrink-0">
+            <Link href="/customers" className="shrink-0">
+              <Button variant="outline" size="sm" className="h-8 w-8 p-0 rounded-lg">
+                <ArrowLeft className="h-4 w-4" />
+              </Button>
+            </Link>
+            <Link className="inline-flex text-xs font-semibold text-[#0B1E36] hover:underline whitespace-nowrap" href={"/accounting/gst?customer="+id}>GST statement</Link>
+          </div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 leading-snug">
                 {customer.name}
               </h1>
-              <Badge variant="outline" className="font-mono text-xs bg-slate-100">
+              <Badge variant="outline" className="font-mono text-xs bg-slate-100 whitespace-nowrap shrink-0">
                 {customer.customerCode}
               </Badge>
               <Badge
                 variant="outline"
                 className={
                   customer.gstStatus === "REGISTERED"
-                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                    : "bg-slate-100 text-slate-700"
+                    ? "bg-emerald-50 text-emerald-800 border-emerald-200 whitespace-nowrap shrink-0"
+                    : "bg-slate-100 text-slate-700 whitespace-nowrap shrink-0"
                 }
               >
                 {customer.gstStatus}

@@ -30,8 +30,9 @@ export function formatDate(date: Date | string | null | undefined): string {
   }).format(d);
 }
 
-export function maskAccountNumber(acc: string): string {
-  if (!acc || acc.length < 5) return acc;
+export const maskAccountNumber = (acc?: string | null): string => {
+  if (!acc) return "";
+  if (acc.length < 5) return acc;
   return "••••••••" + acc.slice(-4);
-}
+};
 

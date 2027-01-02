@@ -202,7 +202,7 @@ function generateBarcodeSVG(code: string): string {
   const spaced = clean.replace(/(\d{4})(?=\d)/g, "$1  ");
 
   return `
-    <svg viewBox="0 0 ${x} 54" width="240" height="54" xmlns="http://www.w3.org/2000/svg">
+    <svg viewBox="0 0 ${x} 54" width="240" height="54" style="width: 100%; max-width: 240px; height: auto; display: block; margin: 0 auto;" xmlns="http://www.w3.org/2000/svg">
       <rect width="100%" height="100%" fill="#ffffff" />
       ${bars.join("")}
       <text x="${x / 2}" y="52" font-family="'Courier New', Courier, monospace" font-size="10" font-weight="700" text-anchor="middle" fill="#000000" letter-spacing="1">${spaced}</text>
@@ -620,6 +620,189 @@ export function generateEWayBillHTML(data: EWayBillPrintData, origin: string = "
     .bold {
       font-weight: 700;
     }
+    .print-toolbar {
+      position: sticky;
+      top: 0;
+      background: #0B1E36;
+      color: white;
+      padding: 10px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+      z-index: 9999;
+    }
+    .print-toolbar-left {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      min-width: 0;
+    }
+    .print-toolbar-actions {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .print-btn {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .table-scroll {
+      width: 100%;
+    }
+    .ewb-meta-table, .ewb-party-table, .ewb-doc-meta-table, .ewb-totals-table, .ewb-footer-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .ewb-meta-table {
+      margin-bottom: 10px;
+      border: 1.5px solid #000000;
+    }
+    .ewb-meta-barcode {
+      width: 48%;
+      padding: 8px;
+      vertical-align: middle;
+      text-align: center;
+      border-right: 1.5px solid #000000;
+      background: #fafafa;
+    }
+    .ewb-meta-details {
+      width: 52%;
+      padding: 8px 10px;
+      vertical-align: top;
+      font-size: 9pt;
+    }
+    .ewb-meta-kv td:first-child {
+      width: 38%;
+      font-weight: 700;
+      padding: 2px 6px 2px 0;
+      white-space: nowrap;
+    }
+    .ewb-meta-kv td:last-child {
+      padding: 2px 0;
+      word-break: break-word;
+    }
+    .ewb-part-b-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .ewb-footer-table {
+      margin-top: 12px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+    }
+    .ewb-footer-right {
+      width: 30%;
+      padding: 6px 10px;
+      font-size: 7.5pt;
+      color: #0f172a;
+      text-align: right;
+      vertical-align: middle;
+      border-left: 1px dashed #cbd5e1;
+    }
+    @media screen and (max-width: 768px) {
+      body {
+        font-size: 9pt;
+        overflow-x: hidden;
+      }
+      .print-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+        padding: 10px 12px;
+        gap: 8px;
+      }
+      .print-toolbar-title {
+        font-size: 13px !important;
+      }
+      .print-toolbar-actions {
+        width: 100%;
+      }
+      .print-toolbar-actions .print-btn-primary {
+        flex: 1 1 auto;
+        justify-content: center;
+      }
+      .sheet-container {
+        max-width: 100%;
+        min-height: auto;
+        margin: 0;
+        padding: 12px 10px 24px;
+        border: none;
+        border-radius: 0;
+        box-shadow: none;
+        overflow-x: hidden;
+      }
+      .ewb-meta-table, .ewb-meta-table > tbody, .ewb-meta-table > tbody > tr, .ewb-meta-barcode, .ewb-meta-details,
+      .ewb-party-table, .ewb-party-table > tbody, .ewb-party-table > tbody > tr, .ewb-party-table > tbody > tr > td,
+      .ewb-doc-meta-table, .ewb-doc-meta-table > tbody, .ewb-doc-meta-table > tbody > tr, .ewb-doc-meta-table > tbody > tr > td,
+      .ewb-footer-table, .ewb-footer-table > tbody, .ewb-footer-table > tbody > tr, .ewb-footer-table > tbody > tr > td {
+        display: block;
+        width: 100% !important;
+      }
+      .ewb-meta-barcode {
+        border-right: none;
+        border-bottom: 1.5px solid #000000;
+        padding: 10px 8px;
+      }
+      .ewb-meta-details {
+        padding: 8px 10px;
+      }
+      .ewb-meta-kv td:first-child {
+        width: 42%;
+        font-size: 8.5pt;
+      }
+      .ewb-meta-kv td:last-child {
+        font-size: 8.5pt;
+      }
+      .ewb-party-table > tbody > tr > td {
+        border-left: none;
+        border-right: none;
+      }
+      .ewb-doc-meta-table > tbody > tr > td {
+        border-left: none;
+        border-right: none;
+      }
+      .ewb-totals-table, .ewb-totals-table > tbody, .ewb-totals-table > tbody > tr {
+        display: block;
+        width: 100%;
+      }
+      .ewb-totals-table > tbody > tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .ewb-totals-table > tbody > tr > td {
+        width: 100% !important;
+        display: block;
+      }
+      .ewb-totals-table > tbody > tr > td:last-child {
+        grid-column: span 2;
+      }
+      .table-scroll {
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+      }
+      .table-scroll > .data-table {
+        min-width: 580px;
+      }
+      .ewb-footer-table > tbody > tr > td {
+        text-align: left !important;
+        border-left: none !important;
+        border-top: 1px dashed #cbd5e1;
+      }
+      .ewb-footer-table > tbody > tr > td:first-child {
+        border-top: none;
+        text-align: center !important;
+      }
+      .field-label {
+        min-width: 96px;
+      }
+    }
     @media print {
       .no-print {
         display: none !important;
@@ -635,40 +818,43 @@ export function generateEWayBillHTML(data: EWayBillPrintData, origin: string = "
         border: none !important;
         padding: 0 !important;
       }
+      .table-scroll {
+        overflow: visible !important;
+      }
     }
   </style>
 </head>
 <body>
 
   <!-- Top Action Bar for Browser View -->
-  <div class="no-print" style="position: sticky; top: 0; background: #0B1E36; color: white; padding: 10px 24px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,0.3); z-index: 9999;">
-    <div style="display: flex; align-items: center; gap: 12px;">
-      <div style="background: #F26522; color: white; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 4px; text-transform: uppercase;">
+  <div class="no-print print-toolbar">
+    <div class="print-toolbar-left">
+      <div style="background: #F26522; color: white; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 4px; text-transform: uppercase; white-space: nowrap;">
         FORM GST EWB-01
       </div>
-      <span style="font-weight: 700; font-size: 14px; letter-spacing: -0.2px;">Statutory Goods Movement e-Way Bill</span>
-      <span style="font-family: monospace; font-size: 13px; color: #94a3b8; background: rgba(255,255,255,0.1); padding: 2px 8px; border-radius: 4px;">
+      <span class="print-toolbar-title" style="font-weight: 700; font-size: 14px; letter-spacing: -0.2px;">Statutory Goods Movement e-Way Bill</span>
+      <span style="font-family: monospace; font-size: 12px; color: #e2e8f0; background: rgba(255,255,255,0.12); padding: 2px 8px; border-radius: 4px; white-space: nowrap;">
         ${data.ewbNumber}
       </span>
-      <span style="background: ${isCancelled ? '#ef4444' : '#10b981'}; color: white; font-size: 11px; padding: 2px 8px; border-radius: 4px; font-weight: 700;">
+      <span style="background: ${isCancelled ? '#ef4444' : '#10b981'}; color: white; font-size: 10px; padding: 2px 8px; border-radius: 4px; font-weight: 700; white-space: nowrap;">
         ${isCancelled ? "CANCELLED" : "ACTIVE / VALID"}
       </span>
     </div>
-    <div style="display: flex; align-items: center; gap: 10px;">
-      <button onclick="window.print()" style="background: #F26522; color: #ffffff; border: none; padding: 7px 16px; border-radius: 6px; font-weight: 700; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.2);">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-        Print / Save as PDF
+    <div class="print-toolbar-actions">
+      <button class="print-btn print-btn-primary" onclick="window.print()" style="background: #F26522; color: #ffffff; border: none; padding: 7px 14px; border-radius: 6px; font-weight: 700; font-size: 12.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.2);">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+        Print / Save PDF
       </button>
 
       ${
         data.deliveryNoteId
-          ? `<a href="/api/v1/delivery-notes/${data.deliveryNoteId}/print" target="_blank" style="text-decoration: none; background: rgba(255,255,255,0.15); color: #ffffff; border: 1px solid rgba(255,255,255,0.3); padding: 7px 14px; border-radius: 6px; font-size: 13px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;">
-              &larr; View Material Delivery Note
+          ? `<a class="print-btn" href="/api/v1/delivery-notes/${data.deliveryNoteId}/print" target="_blank" style="text-decoration: none; background: rgba(255,255,255,0.15); color: #ffffff; border: 1px solid rgba(255,255,255,0.3); padding: 7px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px;">
+              &larr; Delivery Note
             </a>`
           : ""
       }
 
-      <button onclick="window.close()" style="background: transparent; color: #cbd5e1; border: 1px solid rgba(255,255,255,0.25); padding: 7px 14px; border-radius: 6px; font-size: 13px; cursor: pointer;">
+      <button class="print-btn" onclick="window.close()" style="background: transparent; color: #cbd5e1; border: 1px solid rgba(255,255,255,0.25); padding: 7px 12px; border-radius: 6px; font-size: 12px; cursor: pointer;">
         Close
       </button>
     </div>
@@ -687,14 +873,14 @@ export function generateEWayBillHTML(data: EWayBillPrintData, origin: string = "
     </div>
 
     <!-- E-Way Bill Barcode and Header Metadata -->
-    <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px; border: 1.5px solid #000000;">
+    <table class="ewb-meta-table">
       <tr>
-        <td style="width: 48%; padding: 8px; vertical-align: middle; text-align: center; border-right: 1.5px solid #000000; background: #fafafa;">
+        <td class="ewb-meta-barcode">
           ${barcodeSvg}
           <div style="font-size: 7.5pt; color: #64748b; margin-top: 3px;">Government Transit Inspection Barcode</div>
         </td>
-        <td style="width: 52%; padding: 8px 10px; vertical-align: top; font-size: 9pt;">
-          <table style="width: 100%; border-collapse: collapse;">
+        <td class="ewb-meta-details">
+          <table class="ewb-meta-kv" style="width: 100%; border-collapse: collapse;">
             <tr>
               <td style="width: 38%; font-weight: 700; padding: 2px 0;">e-Way Bill No:</td>
               <td style="font-family: monospace; font-size: 12pt; font-weight: 800; color: #000000; padding: 2px 0;">
@@ -754,7 +940,7 @@ export function generateEWayBillHTML(data: EWayBillPrintData, origin: string = "
     <div class="ewb-border-box">
       <div class="sec-header">PART - A</div>
       
-      <table class="data-table">
+      <table class="data-table ewb-party-table">
         <tr>
           <td style="width: 50%; vertical-align: top; padding: 6px 8px;">
             <div style="font-size: 8pt; font-weight: 800; color: #0B1E36; text-transform: uppercase; margin-bottom: 3px;">
@@ -781,7 +967,7 @@ export function generateEWayBillHTML(data: EWayBillPrintData, origin: string = "
         </tr>
       </table>
 
-      <table class="data-table" style="border-top: none;">
+      <table class="data-table ewb-doc-meta-table" style="border-top: none;">
         <tr>
           <td style="width: 25%;"><span class="bold">3. Document No:</span><br><span class="mono bold" style="font-size: 9pt;">${data.documentNumber}</span></td>
           <td style="width: 25%;"><span class="bold">4. Document Date:</span><br><span class="mono">${formatDate(data.documentDate)}</span></td>
@@ -798,6 +984,7 @@ export function generateEWayBillHTML(data: EWayBillPrintData, origin: string = "
     <!-- Goods and Valuation Table -->
     <div class="ewb-border-box">
       <div class="sec-header" style="background-color: #334155;">Consignment Item Details</div>
+      <div class="table-scroll">
       <table class="data-table">
         <thead>
           <tr style="background: #f8fafc;">
@@ -836,9 +1023,10 @@ export function generateEWayBillHTML(data: EWayBillPrintData, origin: string = "
             .join("")}
         </tbody>
       </table>
+      </div>
 
       <!-- Value Totals Breakdown Table -->
-      <table class="data-table" style="border-top: none; background: #fafafa;">
+      <table class="data-table ewb-totals-table" style="border-top: none; background: #fafafa;">
         <tr>
           <td style="width: 18%;" class="text-center">
             <span style="font-size: 7.5pt; color: #64748b; display: block;">Total Taxable Value</span>
@@ -870,10 +1058,11 @@ export function generateEWayBillHTML(data: EWayBillPrintData, origin: string = "
 
     <!-- PART - B (Vehicle & Conveyance Details) -->
     <div class="ewb-border-box">
-      <div class="sec-header" style="display: flex; justify-content: space-between; align-items: center;">
-        <span>PART - B (Vehicle & Conveyance Details)</span>
+      <div class="sec-header ewb-part-b-header">
+        <span>PART - B (Vehicle &amp; Conveyance Details)</span>
         <span style="font-size: 7.5pt; font-weight: normal; text-transform: none; color: #cbd5e1;">(Mandatory for movement of goods)</span>
       </div>
+      <div class="table-scroll">
       <table class="data-table">
         <thead>
           <tr style="background: #f8fafc;">
@@ -898,6 +1087,7 @@ export function generateEWayBillHTML(data: EWayBillPrintData, origin: string = "
           </tr>
         </tbody>
       </table>
+      </div>
 
       ${
         data.partBUpdatedDate && data.partBReason
@@ -912,7 +1102,7 @@ export function generateEWayBillHTML(data: EWayBillPrintData, origin: string = "
     </div>
 
     <!-- Statutory Footer & Verification Block -->
-    <table style="width: 100%; border-collapse: collapse; margin-top: 12px; border: 1px solid #cbd5e1; background: #f8fafc; padding: 6px;">
+    <table class="ewb-footer-table">
       <tr>
         <td style="width: 12%; text-align: center; vertical-align: middle; padding: 6px;">
           ${qrSvg}
@@ -923,7 +1113,7 @@ export function generateEWayBillHTML(data: EWayBillPrintData, origin: string = "
           2. Tax officers / RTO authorities may verify the validity of this e-Way Bill by scanning the barcode or visiting the official portal <strong>ewaybillgst.gov.in</strong>.<br>
           3. Movement of centering, shuttering and scaffolding material for temporary custody transfer is governed under <strong>Rule 55 of CGST Rules, 2017</strong> (Delivery Challan).
         </td>
-        <td style="width: 30%; padding: 6px 10px; font-size: 7.5pt; color: #0f172a; text-align: right; vertical-align: middle; border-left: 1px dashed #cbd5e1;">
+        <td class="ewb-footer-right">
           <div style="font-weight: 800; font-size: 8pt; color: #0B1E36;">AJAY ENTERPRISES</div>
           <div style="color: #64748b;">Centering Material ERP &bull; INVENTRA</div>
           <div class="mono" style="font-size: 7pt; color: #64748b; margin-top: 2px;">Provider: ${data.provider} (${data.environment})</div>

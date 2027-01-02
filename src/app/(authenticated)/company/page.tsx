@@ -42,7 +42,7 @@ import {
   Info,
 } from "lucide-react";
 import { toast } from "sonner";
-import { formatDate } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 import { ConfirmModal } from "@/components/ui/confirm-modal";
 
 const ENTITY_TYPES = [
@@ -72,6 +72,12 @@ const ACCOUNT_TYPES = [
   { value: "CURRENT", label: "Current Account" },
   { value: "SAVINGS", label: "Savings Account" },
   { value: "OVERDRAFT", label: "Overdraft (OD / CC) Account" },
+];
+
+const PAYMENT_MODES = [
+  { value: "BANK_AND_UPI", label: "Bank Account + UPI / GPay" },
+  { value: "UPI_ONLY", label: "UPI / GPay Only (No Bank Required)" },
+  { value: "BANK_ONLY", label: "Bank Account Only" },
 ];
 
 export default function CompanyProfilePage() {
@@ -135,11 +141,13 @@ export default function CompanyProfilePage() {
   const bankForm = useForm<BankAccountInput>({
     resolver: zodResolver(bankAccountSchema),
     defaultValues: {
+      paymentMode: "BANK_AND_UPI",
       accountType: "CURRENT",
-      isPrimary: true,
+      isPrimary: false,
       isActive: true,
     },
   });
+  const selectedPaymentMode = bankForm.watch("paymentMode") || "BANK_AND_UPI";
 
   // Signatory Form
   const signatoryForm = useForm<SignatoryInput>({
@@ -291,26 +299,47 @@ export default function CompanyProfilePage() {
     }
   };
 
+  // Handle Toggle Bank Account Active / Primary
+  const onUpdateBankStatus = async (id: string, patch: { isActive?: boolean; isPrimary?: boolean }) => {
+    try {
+      const res = await fetch("/api/v1/company/bank-accounts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, ...patch }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data.error?.message || "Failed to update payment account");
+        return;
+      }
+      toast.success(patch.isPrimary ? "Primary collection account updated" : patch.isActive ? "Payment account activated" : "Payment account deactivated");
+      fetchCompany();
+    } catch {
+      toast.error("Failed to update payment account");
+    }
+  };
+
   // Handle Delete Bank Account
   const onDeleteBank = (id: string) => {
     setConfirmModal({
       isOpen: true,
-      title: "Remove Bank Account",
-      description: "Are you sure you want to remove this bank account from the company profile?",
+      title: "Remove Payment Account",
+      description: "Are you sure you want to remove this payment account from the company profile?",
       confirmText: "Remove Account",
       variant: "danger",
       onConfirm: async () => {
         try {
           const res = await fetch(`/api/v1/company/bank-accounts?id=${id}`, { method: "DELETE" });
+          const data = await res.json().catch(() => ({}));
           if (res.ok) {
-            toast.success("Bank account removed");
+            toast.success("Payment account removed");
             fetchCompany();
             setConfirmModal((prev) => ({ ...prev, isOpen: false }));
           } else {
-            toast.error("Failed to delete bank account");
+            toast.error(data.error?.message || "Failed to delete payment account");
           }
         } catch {
-          toast.error("Failed to delete bank account");
+          toast.error("Failed to delete payment account");
         }
       },
     });
@@ -702,52 +731,108 @@ export default function CompanyProfilePage() {
         <TabsContent value="banking" className="space-y-4">
           <div className="flex justify-between items-center">
             <div>
-              <h3 className="text-base font-bold text-slate-900">Collection Bank Accounts</h3>
-              <p className="text-xs text-slate-500">Bank accounts printed on customer invoices for NEFT/RTGS and UPI collections.</p>
+              <h3 className="text-base font-bold text-slate-900">Collection Bank &amp; UPI / GPay Accounts</h3>
+              <p className="text-xs text-slate-500">Manage bank accounts and GPay/UPI numbers shown on invoices and Bills of Supply.</p>
             </div>
             <Button
               size="sm"
-              onClick={() => setBankModalOpen(true)}
+              onClick={() => {
+                bankForm.reset({
+                  paymentMode: "BANK_AND_UPI",
+                  accountType: "CURRENT",
+                  isPrimary: !company?.bankAccounts?.length,
+                  isActive: true,
+                });
+                setBankModalOpen(true);
+              }}
               className="bg-primary-900 hover:bg-primary-800 text-white gap-1.5 text-xs"
             >
-              <Plus className="h-3.5 w-3.5" /> Add Bank Account
+              <Plus className="h-3.5 w-3.5" /> Add Payment Account
             </Button>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {company?.bankAccounts?.map((bank: any) => (
-              <Card key={bank.id} className="p-5">
-                <div className="flex items-start justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-slate-900 text-sm">{bank.bankName}</span>
+              <Card key={bank.id} className={cn("p-5", bank.isActive === false && "opacity-60 bg-slate-50")}>
+                <div className="flex items-start justify-between mb-3 gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-bold text-slate-900 text-sm">
+                      {bank.label || bank.bankName || (bank.upiMobile ? `GPay ${bank.upiMobile}` : bank.upiId) || "Payment Account"}
+                    </span>
                     {bank.isPrimary && (
                       <Badge variant="success" className="text-[10px]">Primary Collection</Badge>
                     )}
+                    {bank.paymentMode === "UPI_ONLY" && (
+                      <Badge className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">UPI / GPay Only</Badge>
+                    )}
+                    {bank.isActive === false && (
+                      <Badge className="text-[10px] bg-slate-200 text-slate-600">Inactive</Badge>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteBank(bank.id)}
-                    className="text-slate-400 hover:text-red-600 transition-colors p-1"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {!bank.isPrimary && bank.isActive !== false && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-[10px] text-slate-600 hover:text-primary-900"
+                        onClick={() => onUpdateBankStatus(bank.id, { isPrimary: true })}
+                      >
+                        Set Primary
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-[10px] text-slate-600 hover:text-primary-900"
+                      onClick={() => onUpdateBankStatus(bank.id, { isActive: bank.isActive === false })}
+                    >
+                      {bank.isActive === false ? "Activate" : "Deactivate"}
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteBank(bank.id)}
+                      className="text-slate-400 hover:text-red-600 transition-colors p-1"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-1.5 text-xs text-slate-700">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Beneficiary:</span>
-                    <span className="font-medium text-slate-900">{bank.accountHolderName}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Account No:</span>
-                    <span className="font-mono font-bold text-slate-900">
-                      {bank.accountNumberMasked || bank.accountNumber}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">IFSC Code:</span>
-                    <span className="font-mono text-slate-900">{bank.ifscCode}</span>
-                  </div>
+                  {bank.bankName && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Bank:</span>
+                      <span className="font-medium text-slate-900">{bank.bankName}</span>
+                    </div>
+                  )}
+                  {bank.accountHolderName && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Beneficiary:</span>
+                      <span className="font-medium text-slate-900">{bank.accountHolderName}</span>
+                    </div>
+                  )}
+                  {bank.accountNumber && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Account No:</span>
+                      <span className="font-mono font-bold text-slate-900">
+                        {bank.accountNumberMasked || bank.accountNumber}
+                      </span>
+                    </div>
+                  )}
+                  {bank.ifscCode && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">IFSC Code:</span>
+                      <span className="font-mono text-slate-900">{bank.ifscCode}</span>
+                    </div>
+                  )}
+                  {bank.upiMobile && (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">GPay / Mobile:</span>
+                      <span className="font-mono font-semibold text-primary-900">{bank.upiMobile}</span>
+                    </div>
+                  )}
                   {bank.upiId && (
                     <div className="flex justify-between">
                       <span className="text-slate-500">UPI ID:</span>
@@ -766,7 +851,7 @@ export default function CompanyProfilePage() {
 
             {(!company?.bankAccounts || company.bankAccounts.length === 0) && (
               <div className="col-span-2 py-8 text-center text-xs text-slate-400 border border-dashed rounded-xl bg-white">
-                No bank accounts registered. Add a primary collection account for invoice footers.
+                No payment accounts registered. Add a primary collection account for invoice footers.
               </div>
             )}
           </div>
@@ -974,79 +1059,107 @@ export default function CompanyProfilePage() {
       <Dialog open={bankModalOpen} onOpenChange={setBankModalOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Add Collection Bank Account</DialogTitle>
+            <DialogTitle>Add Collection Payment Account</DialogTitle>
             <DialogDescription>
-              Register a business bank account for customer payments
+              Register a bank account and/or GPay/UPI number for invoices and Bills of Supply
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={bankForm.handleSubmit(onAddBank)} className="space-y-4 py-2">
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="bankName" required>Bank Name</Label>
-                <Input id="bankName" placeholder="e.g. HDFC Bank" {...bankForm.register("bankName")} error={!!bankForm.formState.errors.bankName} />
-                {bankForm.formState.errors.bankName && <p className="text-xs text-red-600">{bankForm.formState.errors.bankName.message}</p>}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="accountHolderName" required>Account Beneficiary</Label>
-                <Input id="accountHolderName" placeholder="AJAY ENTERPRISES" {...bankForm.register("accountHolderName")} error={!!bankForm.formState.errors.accountHolderName} />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="accountNumber" required>Account Number</Label>
-                <Input id="accountNumber" type="password" placeholder="••••••••••••" {...bankForm.register("accountNumber")} error={!!bankForm.formState.errors.accountNumber} />
-                {bankForm.formState.errors.accountNumber && <p className="text-xs text-red-600">{bankForm.formState.errors.accountNumber.message}</p>}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="confirmAccountNumber" required>Confirm Account Number</Label>
-                <Input id="confirmAccountNumber" placeholder="Re-enter Account No" {...bankForm.register("confirmAccountNumber")} error={!!bankForm.formState.errors.confirmAccountNumber} />
-                {bankForm.formState.errors.confirmAccountNumber && <p className="text-xs text-red-600">{bankForm.formState.errors.confirmAccountNumber.message}</p>}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="ifscCode" required>IFSC Code</Label>
-                <Input id="ifscCode" placeholder="HDFC0001234" className="uppercase font-mono" {...bankForm.register("ifscCode")} error={!!bankForm.formState.errors.ifscCode} />
-                {bankForm.formState.errors.ifscCode && <p className="text-xs text-red-600">{bankForm.formState.errors.ifscCode.message}</p>}
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Account Type</Label>
+                <Label required>Payment Mode</Label>
                 <SearchableCombobox
-                  options={ACCOUNT_TYPES}
-                  value={bankForm.watch("accountType")}
-                  onChange={(val) => bankForm.setValue("accountType", val as any)}
+                  options={PAYMENT_MODES}
+                  value={selectedPaymentMode}
+                  onChange={(val) => bankForm.setValue("paymentMode", val as any, { shouldValidate: true })}
                 />
               </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="branchName">Branch Name</Label>
-                <Input id="branchName" placeholder="Main Branch" {...bankForm.register("branchName")} />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="upiId">Collection UPI ID</Label>
-                <Input id="upiId" placeholder="ajayenterprises@hdfcbank" {...bankForm.register("upiId")} error={!!bankForm.formState.errors.upiId} />
-                {bankForm.formState.errors.upiId && <p className="text-xs text-red-600">{bankForm.formState.errors.upiId.message}</p>}
+                <Label htmlFor="bankLabel">Display Label</Label>
+                <Input id="bankLabel" placeholder="e.g. Main Current A/C or Alt GPay" {...bankForm.register("label")} />
               </div>
             </div>
+
+            {selectedPaymentMode !== "UPI_ONLY" && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="bankName" required>Bank Name</Label>
+                    <Input id="bankName" placeholder="e.g. HDFC Bank" {...bankForm.register("bankName")} error={!!bankForm.formState.errors.bankName} />
+                    {bankForm.formState.errors.bankName && <p className="text-xs text-red-600">{bankForm.formState.errors.bankName.message}</p>}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="accountHolderName" required>Account Beneficiary</Label>
+                    <Input id="accountHolderName" placeholder="AJAY ENTERPRISES" {...bankForm.register("accountHolderName")} error={!!bankForm.formState.errors.accountHolderName} />
+                    {bankForm.formState.errors.accountHolderName && <p className="text-xs text-red-600">{bankForm.formState.errors.accountHolderName.message}</p>}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="accountNumber" required>Account Number</Label>
+                    <Input id="accountNumber" type="password" placeholder="••••••••••••" {...bankForm.register("accountNumber")} error={!!bankForm.formState.errors.accountNumber} />
+                    {bankForm.formState.errors.accountNumber && <p className="text-xs text-red-600">{bankForm.formState.errors.accountNumber.message}</p>}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="confirmAccountNumber" required>Confirm Account Number</Label>
+                    <Input id="confirmAccountNumber" placeholder="Re-enter Account No" {...bankForm.register("confirmAccountNumber")} error={!!bankForm.formState.errors.confirmAccountNumber} />
+                    {bankForm.formState.errors.confirmAccountNumber && <p className="text-xs text-red-600">{bankForm.formState.errors.confirmAccountNumber.message}</p>}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ifscCode" required>IFSC Code</Label>
+                    <Input id="ifscCode" placeholder="HDFC0001234" className="uppercase font-mono" {...bankForm.register("ifscCode")} error={!!bankForm.formState.errors.ifscCode} />
+                    {bankForm.formState.errors.ifscCode && <p className="text-xs text-red-600">{bankForm.formState.errors.ifscCode.message}</p>}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label>Account Type</Label>
+                    <SearchableCombobox
+                      options={ACCOUNT_TYPES}
+                      value={bankForm.watch("accountType")}
+                      onChange={(val) => bankForm.setValue("accountType", val as any)}
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="branchName">Branch Name</Label>
+                  <Input id="branchName" placeholder="Main Branch" {...bankForm.register("branchName")} />
+                </div>
+              </>
+            )}
+
+            {selectedPaymentMode !== "BANK_ONLY" && (
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="upiMobile" required={selectedPaymentMode === "UPI_ONLY"}>GPay / PhonePe Number</Label>
+                  <Input id="upiMobile" placeholder="9876543210" maxLength={10} className="font-mono" {...bankForm.register("upiMobile")} error={!!bankForm.formState.errors.upiMobile} />
+                  {bankForm.formState.errors.upiMobile && <p className="text-xs text-red-600">{bankForm.formState.errors.upiMobile.message}</p>}
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="upiId">Collection UPI ID</Label>
+                  <Input id="upiId" placeholder="ajayenterprises@hdfcbank" {...bankForm.register("upiId")} error={!!bankForm.formState.errors.upiId} />
+                  {bankForm.formState.errors.upiId && <p className="text-xs text-red-600">{bankForm.formState.errors.upiId.message}</p>}
+                </div>
+              </div>
+            )}
 
             <div className="flex items-center gap-2 pt-2">
               <input type="checkbox" id="isPrimary" {...bankForm.register("isPrimary")} className="rounded text-primary-900" />
               <Label htmlFor="isPrimary" className="text-xs font-normal cursor-pointer">
-                Set as Primary Collection Account (Shown on Invoices)
+                Set as Primary Collection Account (Default on Tax Invoices)
               </Label>
             </div>
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setBankModalOpen(false)}>Cancel</Button>
-              <Button type="submit" isLoading={bankForm.formState.isSubmitting} loadingText="Saving Bank Account..." className="bg-primary-900 text-white">Save Bank Account</Button>
+              <Button type="submit" isLoading={bankForm.formState.isSubmitting} loadingText="Saving Payment Account..." className="bg-primary-900 text-white">Save Payment Account</Button>
             </DialogFooter>
           </form>
         </DialogContent>

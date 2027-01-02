@@ -137,20 +137,24 @@ model CompanyAddress {
 model BankAccount {
   id                String   @id @default(uuid()) @db.Uuid
   companyId         String   @db.Uuid
-  bankName          String
-  accountHolderName String
-  accountNumber     String
-  ifscCode          String
+  label             String? // Friendly display label e.g. "Main Current A/C", "Alternate GPay"
+  paymentMode       String   @default("BANK_AND_UPI") // BANK_ONLY, UPI_ONLY, BANK_AND_UPI
+  bankName          String?
+  accountHolderName String?
+  accountNumber     String?
+  ifscCode          String?
   branchName        String?
   accountType       String   @default("CURRENT") // CURRENT, SAVINGS, OVERDRAFT
   upiId             String?
+  upiMobile         String? // GPay / PhonePe / Paytm mobile number
   qrAssetUrl        String?
   isPrimary         Boolean  @default(false)
   isActive          Boolean  @default(true)
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 
-  company CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company  CompanyProfile @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoices Invoice[]
 
   @@index([companyId])
 }
@@ -2210,8 +2214,9 @@ model Invoice {
   outstandingAmount  Decimal   @default(0) @db.Decimal(15, 2)
   paymentStatus      String    @default("UNPAID") // UNPAID, PARTIAL, PAID, OVERDUE
   status             String    @default("DRAFT") // DRAFT, ISSUED, POSTED, CANCELLED
-  journalEntryId     String?   @db.Uuid
-  irn                String? // E-Invoice IRN
+  journalEntryId       String?   @db.Uuid
+  paymentBankAccountId String?   @db.Uuid
+  irn                  String? // E-Invoice IRN
   signedQrCode       String? // E-Invoice Signed QR
   ackNumber          String?
   ackDate            DateTime?
@@ -2229,8 +2234,9 @@ model Invoice {
   customerSite       CustomerSite?       @relation(fields: [customerSiteId], references: [id], onDelete: SetNull)
   rentalStatement    RentalStatement?    @relation(fields: [rentalStatementId], references: [id], onDelete: SetNull)
   rentalAgreement    RentalAgreement?    @relation(fields: [rentalAgreementId], references: [id], onDelete: SetNull)
-  journalEntry       JournalEntry?       @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
-  items              InvoiceItem[]
+  journalEntry        JournalEntry?       @relation(fields: [journalEntryId], references: [id], onDelete: SetNull)
+  paymentBankAccount  BankAccount?        @relation(fields: [paymentBankAccountId], references: [id], onDelete: SetNull)
+  items               InvoiceItem[]
   creditDebitNotes   CreditDebitNote[]
   paymentAllocations PaymentAllocation[]
   billedDeliveryNotes DeliveryNote[]     @relation("BilledDeliveryNotes")
@@ -2243,6 +2249,8 @@ model Invoice {
   @@index([customerSiteId])
   @@index([rentalStatementId])
   @@index([rentalAgreementId])
+  @@index([journalEntryId])
+  @@index([paymentBankAccountId])
   @@index([invoiceDate])
   @@index([fiscalYear])
   @@index([status])

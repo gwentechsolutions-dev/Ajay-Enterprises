@@ -11,6 +11,7 @@ import { validationErrorResponse } from "@/lib/api-validation";
 import { calculateGst, calculateRoundOff } from "@/lib/accounting/gst-engine";
 import { postJournalEntry } from "@/lib/accounting/ledger";
 import { getSystemAccount } from "@/lib/accounting/chart-of-accounts";
+import { freezePaymentDetailsFromBankAccount } from "@/lib/accounting/payment-details";
 
 export async function GET(req: NextRequest) {
   try {
@@ -127,14 +128,18 @@ export async function POST(req: NextRequest) {
     const docPrefix = input.invoiceType === "RENTAL" ? "INV_RENTAL" : input.invoiceType === "SALES" ? "SALES_INV" : "SERVICE_INV";
     const invoiceNumber = input.invoiceNumber || (await generateNextDocumentNumber(docPrefix as any));
 
-    // Pre-resolve Control Accounts outside the transaction to prevent Prisma transaction timeout
-    const [arAccount, incomeAccount, cgstAccount, sgstAccount, igstAccount] = await Promise.all([
+    // Pre-resolve Control Accounts & primary payment account outside the transaction to prevent Prisma transaction timeout
+    const [arAccount, incomeAccount, cgstAccount, sgstAccount, igstAccount, primaryBank] = await Promise.all([
       getSystemAccount("1030"),
       getSystemAccount(input.invoiceType === "RENTAL" ? "4010" : "4020"),
       getSystemAccount("2041"),
       getSystemAccount("2042"),
       getSystemAccount("2043"),
+      db.bankAccount.findFirst({ where: { isActive: true, isPrimary: true } }),
     ]);
+    const frozenPaymentDetails = primaryBank
+      ? freezePaymentDetailsFromBankAccount(primaryBank, "PRIMARY_ACCOUNT")
+      : null;
 
     let otherExpense: any = null;
     if (!roundOffAmount.isZero()) {
@@ -172,6 +177,7 @@ export async function POST(req: NextRequest) {
             outstandingAmount: roundedTotal,
             paymentStatus: "UNPAID",
             status: "POSTED",
+            paymentBankAccountId: primaryBank?.id || null,
             notes: input.notes || null,
             termsAndConditions: input.termsAndConditions || null,
             createdById: actor.id,
@@ -288,6 +294,7 @@ export async function POST(req: NextRequest) {
         taxableAmount: subtotal.toString(),
         totalTaxAmount: totalTax.toString(),
         journalNumber: journal.journalNumber,
+        paymentDetails: frozenPaymentDetails,
       };
 
       await tx.invoice.update({

@@ -343,30 +343,56 @@ export async function generateDocumentHTML(data: PDFDocumentData): Promise<strin
       .no-print { display: none !important; }
       body { padding: 0 !important; background: transparent !important; }
       .sheet-container { box-shadow: none !important; margin: 0 !important; max-width: 100% !important; width: 100% !important; border: none !important; padding: 0 !important; }
+      .table-scroll { overflow: visible !important; }
     }
     @media screen {
       body { background-color: #f1f5f9; padding-bottom: 40px; }
       .sheet-container { background: #ffffff; width: 100%; max-width: 210mm; min-height: 297mm; margin: 16px auto; padding: 14mm 16mm; box-shadow: 0 4px 20px rgba(0,0,0,0.08); border-radius: 6px; border: 1px solid #cbd5e1; box-sizing: border-box; overflow: hidden; }
     }
+    .print-toolbar { position: sticky; top: 0; background: #0B1E36; color: white; padding: 10px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.25); z-index: 9999; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    .print-toolbar-left { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; min-width: 0; }
+    .print-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
+    .table-scroll { width: 100%; }
+    @media screen and (max-width: 768px) {
+      body { font-size: 9.5pt; padding-bottom: 24px; overflow-x: hidden; }
+      .print-toolbar { flex-direction: column; align-items: stretch; padding: 10px 12px; gap: 8px; }
+      .print-toolbar-actions { width: 100%; }
+      .print-toolbar-actions button { flex: 1 1 auto; justify-content: center; }
+      .sheet-container { margin: 0; padding: 14px 12px 24px; border: none; border-radius: 0; box-shadow: none; min-height: auto; overflow-x: hidden; }
+      .header-table, .header-table > tbody, .header-table > tbody > tr, .header-table > tbody > tr > td,
+      .info-grid, .info-grid > tbody, .info-grid > tbody > tr, .info-grid > tbody > tr > td,
+      .ack-table, .ack-table > tbody, .ack-table > tbody > tr, .ack-table > tbody > tr > td { display: block; width: 100% !important; text-align: left !important; }
+      .header-table > tbody > tr > td:last-child { margin-top: 10px; }
+      .info-grid > tbody > tr > td:empty, .ack-table > tbody > tr > td:empty { display: none; height: 0; }
+      .info-box { margin-bottom: 10px; }
+      .ack-box { margin-bottom: 12px; height: auto; min-height: 110px; }
+      .company-title { font-size: 16pt; }
+      .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .table-scroll > .item-table { min-width: 600px; }
+      .table-scroll > .mrn-table { min-width: 720px; }
+      .totals-table { width: 100%; }
+      .mrn-header-row { flex-direction: column; align-items: flex-start !important; gap: 6px !important; }
+      .mrn-header-row span:last-child { white-space: normal !important; }
+    }
   </style>
 </head>
 <body>
-  <div class="no-print" style="position: sticky; top: 0; background: #0B1E36; color: white; padding: 10px 24px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,0.25); z-index: 9999; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-    <div style="display: flex; align-items: center; gap: 12px;">
+  <div class="no-print print-toolbar">
+    <div class="print-toolbar-left">
       <span style="font-weight: 700; font-size: 14px; letter-spacing: -0.2px;">${data.title}</span>
-      <span style="font-family: monospace; font-size: 13px; color: #94a3b8;">${data.documentNumber}</span>
+      <span style="font-family: monospace; font-size: 12.5px; color: #cbd5e1; white-space: nowrap;">${data.documentNumber}</span>
       ${
         data.transportDetails?.eWayBillNumber
-          ? `<a href="/api/v1/ewaybills/${data.transportDetails.eWayBillNumber}/print" target="_blank" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; background: #2563eb; color: #ffffff; font-size: 11px; padding: 4px 10px; border-radius: 4px; font-family: monospace; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.2);" title="Click to view official Form GST EWB-01 Statutory E-Way Bill"><span>EWB: ${data.transportDetails.eWayBillNumber}</span><span style="font-size: 10px; opacity: 0.9;">&bull; View E-Way Bill &nearr;</span></a>`
+          ? `<a href="/api/v1/ewaybills/${data.transportDetails.eWayBillNumber}/print" target="_blank" style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; background: #2563eb; color: #ffffff; font-size: 11px; padding: 4px 10px; border-radius: 4px; font-family: monospace; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.2); white-space: nowrap;" title="Click to view official Form GST EWB-01 Statutory E-Way Bill"><span>EWB: ${data.transportDetails.eWayBillNumber}</span><span style="font-size: 10px; opacity: 0.9;">&bull; View &nearr;</span></a>`
           : ""
       }
     </div>
-    <div style="display: flex; align-items: center; gap: 10px;">
-      <button onclick="window.print()" style="background: #F26522; color: #ffffff; border: none; padding: 7px 16px; border-radius: 6px; font-weight: 600; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.2);">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-        Print / Save as PDF
+    <div class="print-toolbar-actions">
+      <button onclick="window.print()" style="background: #F26522; color: #ffffff; border: none; padding: 7px 14px; border-radius: 6px; font-weight: 600; font-size: 12.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.2); white-space: nowrap;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+        Print / Save PDF
       </button>
-      <button onclick="window.close()" style="background: rgba(255,255,255,0.1); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.2); padding: 7px 14px; border-radius: 6px; font-size: 13px; cursor: pointer;">
+      <button onclick="window.close()" style="background: rgba(255,255,255,0.1); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.2); padding: 7px 12px; border-radius: 6px; font-size: 12.5px; cursor: pointer; white-space: nowrap;">
         Close
       </button>
     </div>
@@ -435,7 +461,7 @@ export async function generateDocumentHTML(data: PDFDocumentData): Promise<strin
     data.documentType === "MRN"
       ? `
     <!-- MRN Inspection & Discrepancy Header Badge -->
-    <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; margin-bottom: 6px;">
+    <div class="mrn-header-row" style="display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 14px; margin-bottom: 6px;">
       <span style="font-weight: 800; color: #0B1E36; font-size: 9.5pt; text-transform: uppercase; letter-spacing: 0.3px; line-height: 1.25;">
         Returned Materials &amp; Physical Inspection Breakdown
       </span>
@@ -451,6 +477,7 @@ export async function generateDocumentHTML(data: PDFDocumentData): Promise<strin
     </div>
 
     <!-- MRN Inspection & Discrepancy Table -->
+    <div class="table-scroll">
     <table class="item-table mrn-table">
       <thead>
         <tr>
@@ -532,6 +559,7 @@ export async function generateDocumentHTML(data: PDFDocumentData): Promise<strin
         </tr>
       </tbody>
     </table>
+    </div>
 
     <!-- Material Inspection Reconciliation & Audit Notes -->
     <div style="background-color: #f8fafc; border: 1px solid #cbd5e1; border-radius: 4px; padding: 8px 12px; margin-bottom: 14px; font-size: 8.5pt; line-height: 1.4;">
@@ -598,6 +626,7 @@ export async function generateDocumentHTML(data: PDFDocumentData): Promise<strin
   `
       : `
     <!-- Standard Items Table for non-MRN documents -->
+    <div class="table-scroll">
     <table class="item-table">
       <thead>
         <tr>
@@ -630,6 +659,7 @@ export async function generateDocumentHTML(data: PDFDocumentData): Promise<strin
           .join("")}
       </tbody>
     </table>
+    </div>
   `
   }
 

@@ -14,6 +14,12 @@ import { postJournalEntry } from "@/lib/accounting/ledger";
 import { getSystemAccount } from "@/lib/accounting/chart-of-accounts";
 import { resolveAccountByRole } from "@/lib/accounting/account-mapping";
 import { validationErrorResponse } from "@/lib/api-validation";
+import { logAuditEvent } from "@/lib/audit";
+import {
+  freezePaymentDetailsFromBankAccount,
+  isEligibleForAlternatePaymentDetails,
+  type FrozenPaymentDetails,
+} from "@/lib/accounting/payment-details";
 
 export async function POST(req: NextRequest) {
   try {
@@ -34,6 +40,8 @@ export async function POST(req: NextRequest) {
       taxTreatment = "TAX_INVOICE",
       transportCharges: reqTransport,
       transportDescription,
+      paymentBankAccountId,
+      paymentDetailsOverride,
     } = parsed.data;
 
     const statement = await db.rentalStatement.findUnique({
@@ -105,6 +113,72 @@ export async function POST(req: NextRequest) {
     const fiscalYear = getCurrentFiscalYear(invoiceDate);
 
     const isBillOfSupply=taxTreatment==="BILL_OF_SUPPLY";
+    const canUseAlternatePayment = isEligibleForAlternatePaymentDetails(
+      taxTreatment,
+      statement.customer.gstStatus
+    );
+    const requestedAlternatePayment = Boolean(paymentBankAccountId || paymentDetailsOverride);
+
+    if (requestedAlternatePayment && !canUseAlternatePayment) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: "ALTERNATE_PAYMENT_NOT_ALLOWED",
+            message:
+              "Alternate payment details can only be changed on a Bill of Supply for GST-unregistered customers.",
+          },
+        },
+        { status: 400 }
+      );
+    }
+
+    let resolvedPaymentBankAccountId: string | null = null;
+    let frozenPaymentDetails: FrozenPaymentDetails | null = null;
+
+    if (canUseAlternatePayment && paymentDetailsOverride) {
+      frozenPaymentDetails = freezePaymentDetailsFromBankAccount(
+        {
+          label: paymentDetailsOverride.label || "One-off Payment Details",
+          paymentMode: paymentDetailsOverride.paymentMode,
+          bankName: paymentDetailsOverride.bankName,
+          accountHolderName: paymentDetailsOverride.accountHolderName,
+          accountNumber: paymentDetailsOverride.accountNumber,
+          ifscCode: paymentDetailsOverride.ifscCode,
+          branchName: paymentDetailsOverride.branchName,
+          upiId: paymentDetailsOverride.upiId,
+          upiMobile: paymentDetailsOverride.upiMobile,
+        },
+        "ONE_OFF"
+      );
+    } else if (canUseAlternatePayment && paymentBankAccountId) {
+      const selectedBank = await db.bankAccount.findFirst({
+        where: { id: paymentBankAccountId, isActive: true },
+      });
+      if (!selectedBank) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: {
+              code: "PAYMENT_ACCOUNT_NOT_FOUND",
+              message: "Selected payment account was not found or is inactive.",
+            },
+          },
+          { status: 404 }
+        );
+      }
+      resolvedPaymentBankAccountId = selectedBank.id;
+      frozenPaymentDetails = freezePaymentDetailsFromBankAccount(selectedBank);
+    } else {
+      const primaryBank = await db.bankAccount.findFirst({
+        where: { isActive: true, isPrimary: true },
+      });
+      if (primaryBank) {
+        resolvedPaymentBankAccountId = primaryBank.id;
+        frozenPaymentDetails = freezePaymentDetailsFromBankAccount(primaryBank, "PRIMARY_ACCOUNT");
+      }
+    }
+
     const categories=["RENTAL"];
     if(statement.totalDamageCharges.gt(0))categories.push("DAMAGE_CHARGE");
     if(statement.totalMissingCharges.gt(0))categories.push("MISSING_CHARGE");
@@ -325,6 +399,7 @@ export async function POST(req: NextRequest) {
             outstandingAmount: roundedTotal,
             paymentStatus: "UNPAID",
             status: "POSTED",
+            paymentBankAccountId: resolvedPaymentBankAccountId,
             notes: notes || (isBillOfSupply ? `Bill of Supply (Non-GST) generated from Statement ${statement.statementNumber}` : `Generated from Statement ${statement.statementNumber}`),
             createdById: actor.id,
             postedById: actor.id,
@@ -486,6 +561,7 @@ export async function POST(req: NextRequest) {
           totalAmount: item.totalAmount.toString(),
         })),
         journalNumber: journal.journalNumber,
+        paymentDetails: frozenPaymentDetails,
         transportCharges: transportDecimal.gt(0)
           ? {
               taxableValue: transportDecimal.toString(),
@@ -529,6 +605,36 @@ export async function POST(req: NextRequest) {
       return inv;
     },
     { maxWait: 15000, timeout: 30000 });
+
+    if (
+      frozenPaymentDetails &&
+      frozenPaymentDetails.sourceType !== "PRIMARY_ACCOUNT"
+    ) {
+      await logAuditEvent({
+        userId: actor.id,
+        userName: actor.name,
+        userRole: actor.role,
+        ipAddress: actor.ipAddress,
+        action: "CREATE",
+        module: "BILLING",
+        entityType: "InvoicePaymentDetails",
+        entityId: createdInvoice.id,
+        afterState: {
+          invoiceNumber: createdInvoice.invoiceNumber,
+          taxTreatment,
+          customerGstStatus: statement.customer.gstStatus,
+          sourceType: frozenPaymentDetails.sourceType,
+          sourceBankAccountId: frozenPaymentDetails.sourceBankAccountId,
+          label: frozenPaymentDetails.label,
+          paymentMode: frozenPaymentDetails.paymentMode,
+          upiMobile: frozenPaymentDetails.upiMobile,
+          upiId: frozenPaymentDetails.upiId,
+          bankName: frozenPaymentDetails.bankName,
+          ifscCode: frozenPaymentDetails.ifscCode,
+        },
+        notes: `Bill of Supply ${createdInvoice.invoiceNumber} issued with alternate ${frozenPaymentDetails.sourceType} payment collection details.`,
+      });
+    }
 
     return NextResponse.json(
       {

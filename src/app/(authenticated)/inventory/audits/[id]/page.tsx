@@ -152,21 +152,21 @@ export default function StockAuditWorksheetPage() {
   const isCompleted = audit.status === "COMPLETED";
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0 overflow-x-hidden">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="flex items-center gap-3">
-          <Link href="/inventory/audits">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 sm:gap-4">
+        <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 w-full sm:w-auto">
+          <Link href="/inventory/audits" className="shrink-0">
             <Button variant="outline" size="sm" className="h-8 w-8 p-0 rounded-lg">
               <ArrowLeft className="h-4 w-4" />
             </Button>
           </Link>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 leading-snug">
                 {audit.title}
               </h1>
-              <Badge variant="outline" className="font-mono text-xs bg-slate-100 font-bold">
+              <Badge variant="outline" className="font-mono text-xs bg-slate-100 font-bold whitespace-nowrap shrink-0">
                 {audit.auditNumber}
               </Badge>
               <Badge

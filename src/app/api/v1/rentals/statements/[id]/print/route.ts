@@ -224,27 +224,49 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
       }
+      .table-scroll { overflow: visible !important; }
     }
     @media screen {
       body { background-color: #f1f5f9; padding-bottom: 40px; }
       .sheet-container { background: #ffffff; max-width: 210mm; min-height: 297mm; margin: 16px auto; padding: 14mm 16mm; box-shadow: 0 4px 20px rgba(0,0,0,0.08); border-radius: 6px; border: 1px solid #cbd5e1; }
     }
+    .print-toolbar { position: sticky; top: 0; background: #0B1E36; color: white; padding: 10px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.25); z-index: 9999; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    .print-toolbar-left { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; min-width: 0; }
+    .print-toolbar-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex-shrink: 0; }
+    .table-scroll { width: 100%; }
+    @media screen and (max-width: 768px) {
+      body { overflow-x: hidden; padding-bottom: 24px; }
+      .print-toolbar { flex-direction: column; align-items: stretch; padding: 10px 12px; gap: 8px; }
+      .print-toolbar-actions { width: 100%; }
+      .print-toolbar-actions button { flex: 1 1 auto; justify-content: center; }
+      .sheet-container { margin: 0; padding: 14px 12px 24px; border: none; border-radius: 0; box-shadow: none; min-height: auto; overflow-x: hidden; }
+      .header { flex-direction: column; gap: 10px; }
+      .header > div:last-child { text-align: left !important; }
+      .stmt-parties-box { flex-direction: column; gap: 10px; }
+      .stmt-parties-box > div { width: 100% !important; text-align: left !important; }
+      .table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      .table-scroll > .table-main { min-width: 660px; }
+      .tot-box { width: 100%; }
+      .footer { flex-direction: column; gap: 14px; }
+      .sig-box { width: 100% !important; text-align: left !important; }
+      .sig-box > div { justify-content: flex-start !important; }
+    }
   </style>
 </head>
 <body>
   <!-- Screen Top Bar with Print Controls (Completely Hidden on Print / PDF export) -->
-  <div class="no-print" style="position: sticky; top: 0; background: #0B1E36; color: white; padding: 10px 24px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 2px 10px rgba(0,0,0,0.25); z-index: 9999; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-    <div style="display: flex; align-items: center; gap: 12px;">
+  <div class="no-print print-toolbar">
+    <div class="print-toolbar-left">
       <span style="font-weight: 700; font-size: 14px; letter-spacing: -0.2px;">Monthly Rental Statement</span>
-      <span style="font-family: monospace; font-size: 13px; color: #94a3b8;">${statement.statementNumber}</span>
-      <span class="badge ${statement.status === "FINALIZED" ? "status-finalized" : ""}" style="font-size: 10px;">${statement.status}</span>
+      <span style="font-family: monospace; font-size: 12.5px; color: #cbd5e1; white-space: nowrap;">${statement.statementNumber}</span>
+      <span class="badge ${statement.status === "FINALIZED" ? "status-finalized" : ""}" style="font-size: 10px; white-space: nowrap;">${statement.status}</span>
     </div>
-    <div style="display: flex; align-items: center; gap: 10px;">
-      <button onclick="window.print()" style="background: #F26522; color: #ffffff; border: none; padding: 7px 16px; border-radius: 6px; font-weight: 600; font-size: 13px; cursor: pointer; display: flex; align-items: center; gap: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.2);">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-        Print / Save as PDF
+    <div class="print-toolbar-actions">
+      <button onclick="window.print()" style="background: #F26522; color: #ffffff; border: none; padding: 7px 14px; border-radius: 6px; font-weight: 600; font-size: 12.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.2); white-space: nowrap;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+        Print / Save PDF
       </button>
-      <button onclick="window.close()" style="background: rgba(255,255,255,0.1); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.2); padding: 7px 14px; border-radius: 6px; font-size: 13px; cursor: pointer;">
+      <button onclick="window.close()" style="background: rgba(255,255,255,0.1); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.2); padding: 7px 12px; border-radius: 6px; font-size: 12.5px; cursor: pointer; white-space: nowrap;">
         Close
       </button>
     </div>
@@ -267,7 +289,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     </div>
   </div>
 
-  <div style="display: flex; justify-content: space-between; margin-bottom: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px;">
+  <div class="stmt-parties-box" style="display: flex; justify-content: space-between; margin-bottom: 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px;">
     <div style="width: 48%;">
       <span style="font-size: 9px; text-transform: uppercase; color: #64748b; font-weight: bold;">Customer Details:</span>
       <p style="margin: 2px 0; font-weight: bold; font-size: 12px; color: #0f172a;">${statement.customer.name}</p>
@@ -292,6 +314,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     statement.siteSummaries.length > 0 && statement.billingMode === "CONSOLIDATED"
       ? `
     <h3 style="margin: 12px 0 6px 0; font-size: 11px; color: #0B1E36;">Site-wise Consolidated Breakdown</h3>
+    <div class="table-scroll">
     <table class="table-main" style="margin-bottom: 16px;">
       <thead>
         <tr>
@@ -307,11 +330,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
         ${siteSummaryRows}
       </tbody>
     </table>
+    </div>
   `
       : ""
   }
 
   <h3 style="margin: 12px 0 6px 0; font-size: 11px; color: #0B1E36;">Itemized Daily Rental Accrual Breakdown</h3>
+  <div class="table-scroll">
   <table class="table-main">
     <thead>
       <tr>
@@ -330,6 +355,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       ${itemRows}
     </tbody>
   </table>
+  </div>
 
   <div class="tot-box">
     <div class="tot-row">

@@ -17,6 +17,8 @@ import {
   ArrowRight,
   Filter,
   Truck,
+  Landmark,
+  Smartphone,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +42,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fetchWithClientCache, invalidateClientCache } from "@/lib/client-cache";
+import {
+  formatPaymentAccountLabel,
+  getPaymentDetailsSummaryParts,
+  isEligibleForAlternatePaymentDetails,
+} from "@/lib/accounting/payment-details";
 
 export default function InvoicesPage() {
   const [invoices, setInvoices] = React.useState<any[]>([]);
@@ -63,6 +70,18 @@ export default function InvoicesPage() {
   const [invNotes, setInvNotes] = React.useState("");
   const [transportCharges, setTransportCharges] = React.useState("");
   const [transportDescription, setTransportDescription] = React.useState("");
+  const [paymentAccounts, setPaymentAccounts] = React.useState<any[]>([]);
+  const [paymentSourceMode, setPaymentSourceMode] = React.useState<"SAVED" | "ONE_OFF">("SAVED");
+  const [selectedPaymentAccountId, setSelectedPaymentAccountId] = React.useState("");
+  const [oneOffPaymentMode, setOneOffPaymentMode] = React.useState<"UPI_ONLY" | "BANK_ONLY" | "BANK_AND_UPI">("UPI_ONLY");
+  const [oneOffLabel, setOneOffLabel] = React.useState("");
+  const [oneOffUpiMobile, setOneOffUpiMobile] = React.useState("");
+  const [oneOffUpiId, setOneOffUpiId] = React.useState("");
+  const [oneOffBankName, setOneOffBankName] = React.useState("");
+  const [oneOffAccountHolder, setOneOffAccountHolder] = React.useState("");
+  const [oneOffAccountNumber, setOneOffAccountNumber] = React.useState("");
+  const [oneOffIfsc, setOneOffIfsc] = React.useState("");
+  const [oneOffBranch, setOneOffBranch] = React.useState("");
   const [unbilledDns, setUnbilledDns] = React.useState<any[]>([]);
   const [loadingUnbilledDns, setLoadingUnbilledDns] = React.useState(false);
   const [userEditedTransport, setUserEditedTransport] = React.useState(false);
@@ -72,6 +91,22 @@ export default function InvoicesPage() {
   // View Invoice Detail Modal
   const [activeInvoice, setActiveInvoice] = React.useState<any | null>(null);
 
+  const resetPaymentSelection = React.useCallback((accountsList?: any[]) => {
+    const list = accountsList ?? paymentAccounts;
+    const primary = list.find((a) => a.isPrimary) || list[0];
+    setPaymentSourceMode("SAVED");
+    setSelectedPaymentAccountId(primary?.id || "");
+    setOneOffPaymentMode("UPI_ONLY");
+    setOneOffLabel("");
+    setOneOffUpiMobile("");
+    setOneOffUpiId("");
+    setOneOffBankName("");
+    setOneOffAccountHolder("");
+    setOneOffAccountNumber("");
+    setOneOffIfsc("");
+    setOneOffBranch("");
+  }, [paymentAccounts]);
+
   // Auto-detect unbilled delivery notes with transport charges for selected statement
   React.useEffect(() => {
     if (!selectedStatementId) {
@@ -80,6 +115,7 @@ export default function InvoicesPage() {
       setUnbilledDns([]);
       setUserEditedTransport(false);
       setTaxTreatment("TAX_INVOICE");
+      resetPaymentSelection();
       return;
     }
 
@@ -90,6 +126,7 @@ export default function InvoicesPage() {
     }
 
     setTaxTreatment("TAX_INVOICE");
+    resetPaymentSelection();
     let isMounted = true;
     setLoadingUnbilledDns(true);
 
@@ -174,6 +211,16 @@ export default function InvoicesPage() {
 
   React.useEffect(() => {
     loadData();
+    fetch("/api/v1/invoices/payment-accounts")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data)) {
+          setPaymentAccounts(json.data);
+          const primary = json.data.find((a: any) => a.isPrimary) || json.data[0];
+          if (primary?.id) setSelectedPaymentAccountId(primary.id);
+        }
+      })
+      .catch(() => {});
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const stmtId = params.get("statementId");
@@ -187,6 +234,33 @@ export default function InvoicesPage() {
   const selectedStatement = React.useMemo(() => {
     return statements.find((st) => st.id === selectedStatementId) || null;
   }, [statements, selectedStatementId]);
+
+  const canChangePaymentDetails = React.useMemo(
+    () =>
+      isEligibleForAlternatePaymentDetails(
+        taxTreatment,
+        selectedStatement?.customer?.gstStatus
+      ),
+    [taxTreatment, selectedStatement?.customer?.gstStatus]
+  );
+
+  const paymentAccountOptions = React.useMemo<ComboboxOption[]>(() => {
+    return paymentAccounts.map((acc) => ({
+      value: acc.id,
+      label: formatPaymentAccountLabel(acc),
+      sublabel: acc.isPrimary
+        ? "Primary company collection account"
+        : acc.paymentMode === "UPI_ONLY"
+        ? "UPI / GPay only"
+        : acc.ifscCode || acc.bankName || "Saved account",
+      badge: acc.isPrimary ? "PRIMARY" : acc.paymentMode === "UPI_ONLY" ? "UPI" : "SAVED",
+    }));
+  }, [paymentAccounts]);
+
+  const selectedSavedAccount = React.useMemo(
+    () => paymentAccounts.find((a) => a.id === selectedPaymentAccountId) || null,
+    [paymentAccounts, selectedPaymentAccountId]
+  );
 
   const statementOptions = React.useMemo<ComboboxOption[]>(() => {
     return statements.map((st) => {
@@ -219,18 +293,38 @@ export default function InvoicesPage() {
     setIsSubmitting(true);
     setErrorMsg(null);
     try {
+      const payload: any = {
+        statementId: selectedStatementId,
+        invoiceDate: invDate,
+        dueDate,
+        notes: invNotes || undefined,
+        taxTreatment,
+        transportCharges: transportCharges ? parseFloat(transportCharges) : undefined,
+        transportDescription: transportDescription || undefined,
+      };
+
+      if (canChangePaymentDetails) {
+        if (paymentSourceMode === "ONE_OFF") {
+          payload.paymentDetailsOverride = {
+            paymentMode: oneOffPaymentMode,
+            label: oneOffLabel || undefined,
+            upiMobile: oneOffPaymentMode !== "BANK_ONLY" ? oneOffUpiMobile || undefined : undefined,
+            upiId: oneOffPaymentMode !== "BANK_ONLY" ? oneOffUpiId || undefined : undefined,
+            bankName: oneOffPaymentMode !== "UPI_ONLY" ? oneOffBankName || undefined : undefined,
+            accountHolderName: oneOffPaymentMode !== "UPI_ONLY" ? oneOffAccountHolder || undefined : undefined,
+            accountNumber: oneOffPaymentMode !== "UPI_ONLY" ? oneOffAccountNumber || undefined : undefined,
+            ifscCode: oneOffPaymentMode !== "UPI_ONLY" ? oneOffIfsc.toUpperCase() || undefined : undefined,
+            branchName: oneOffPaymentMode !== "UPI_ONLY" ? oneOffBranch || undefined : undefined,
+          };
+        } else if (selectedPaymentAccountId) {
+          payload.paymentBankAccountId = selectedPaymentAccountId;
+        }
+      }
+
       const res = await fetch("/api/v1/invoices/from-statement", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          statementId: selectedStatementId,
-          invoiceDate: invDate,
-          dueDate,
-          notes: invNotes || undefined,
-          taxTreatment,
-          transportCharges: transportCharges ? parseFloat(transportCharges) : undefined,
-          transportDescription: transportDescription || undefined,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -241,6 +335,7 @@ export default function InvoicesPage() {
       setTaxTreatment("TAX_INVOICE");
       setTransportCharges("");
       setTransportDescription("");
+      resetPaymentSelection();
       setUnbilledDns([]);
       setUserEditedTransport(false);
       invalidateClientCache("/api/v1/invoices");
@@ -809,6 +904,185 @@ export default function InvoicesPage() {
               )}
             </div>
 
+            {canChangePaymentDetails && (
+              <div className="p-3 bg-blue-50/40 border border-blue-200/80 rounded-lg space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <Label className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+                    <Landmark className="h-4 w-4 text-[#0B1E36]" />
+                    Payment Collection Details (Bill of Supply · Unregistered)
+                  </Label>
+                  <div className="flex items-center gap-1 rounded-md border border-slate-200 bg-white p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentSourceMode("SAVED")}
+                      className={cn(
+                        "px-2.5 py-1 rounded text-[11px] font-medium transition-colors",
+                        paymentSourceMode === "SAVED"
+                          ? "bg-[#0B1E36] text-white"
+                          : "text-slate-600 hover:bg-slate-100"
+                      )}
+                    >
+                      Saved Account
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentSourceMode("ONE_OFF")}
+                      className={cn(
+                        "px-2.5 py-1 rounded text-[11px] font-medium transition-colors",
+                        paymentSourceMode === "ONE_OFF"
+                          ? "bg-[#0B1E36] text-white"
+                          : "text-slate-600 hover:bg-slate-100"
+                      )}
+                    >
+                      One-Off Details
+                    </button>
+                  </div>
+                </div>
+
+                {paymentSourceMode === "SAVED" ? (
+                  <div className="space-y-2">
+                    <SearchableCombobox
+                      options={paymentAccountOptions}
+                      value={selectedPaymentAccountId}
+                      onChange={setSelectedPaymentAccountId}
+                      placeholder="Select saved bank / GPay account..."
+                      searchPlaceholder="Search bank, label, or GPay number..."
+                      emptyText="No saved accounts found. Switch to One-Off Details or add one in Company Profile."
+                    />
+                    {selectedSavedAccount && (
+                      <div className="text-[11px] text-slate-700 bg-white p-2 rounded border border-blue-100 space-y-0.5">
+                        {selectedSavedAccount.bankName && (
+                          <div>
+                            <span className="font-semibold">Bank:</span> {selectedSavedAccount.bankName}
+                            {selectedSavedAccount.accountNumberMasked ? ` · A/C ${selectedSavedAccount.accountNumberMasked}` : ""}
+                            {selectedSavedAccount.ifscCode ? ` · IFSC ${selectedSavedAccount.ifscCode}` : ""}
+                          </div>
+                        )}
+                        {(selectedSavedAccount.upiMobile || selectedSavedAccount.upiId) && (
+                          <div className="flex items-center gap-1.5 text-[#0B1E36] font-medium">
+                            <Smartphone className="h-3.5 w-3.5" />
+                            <span>
+                              {selectedSavedAccount.upiMobile ? `GPay: ${selectedSavedAccount.upiMobile}` : ""}
+                              {selectedSavedAccount.upiMobile && selectedSavedAccount.upiId ? " · " : ""}
+                              {selectedSavedAccount.upiId ? `UPI: ${selectedSavedAccount.upiId}` : ""}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2.5 bg-white p-2.5 rounded border border-blue-100">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <Label className="text-[11px] text-slate-600">Payment Mode *</Label>
+                        <div className="mt-1">
+                          <SearchableCombobox
+                            options={[
+                              { value: "UPI_ONLY", label: "UPI / GPay Only" },
+                              { value: "BANK_ONLY", label: "Bank Account Only" },
+                              { value: "BANK_AND_UPI", label: "Bank + UPI / GPay" },
+                            ]}
+                            value={oneOffPaymentMode}
+                            onChange={(val) => setOneOffPaymentMode((val as any) || "UPI_ONLY")}
+                            allowClear={false}
+                          />
+                        </div>
+                      </div>
+                      <div>
+                        <Label className="text-[11px] text-slate-600">Display Label (Optional)</Label>
+                        <Input
+                          placeholder="e.g. Collection GPay"
+                          value={oneOffLabel}
+                          onChange={(e) => setOneOffLabel(e.target.value)}
+                          className="mt-1 h-9 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    {oneOffPaymentMode !== "BANK_ONLY" && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <Label className="text-[11px] text-slate-600">GPay / PhonePe Number</Label>
+                          <Input
+                            placeholder="10-digit mobile number"
+                            maxLength={10}
+                            value={oneOffUpiMobile}
+                            onChange={(e) => setOneOffUpiMobile(e.target.value.replace(/\D/g, ""))}
+                            className="mt-1 h-9 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-[11px] text-slate-600">UPI ID (Optional)</Label>
+                          <Input
+                            placeholder="name@okaxis"
+                            value={oneOffUpiId}
+                            onChange={(e) => setOneOffUpiId(e.target.value)}
+                            className="mt-1 h-9 text-xs font-mono"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {oneOffPaymentMode !== "UPI_ONLY" && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <Label className="text-[11px] text-slate-600">Bank Name *</Label>
+                          <Input
+                            placeholder="e.g. ICICI Bank"
+                            value={oneOffBankName}
+                            onChange={(e) => setOneOffBankName(e.target.value)}
+                            className="mt-1 h-9 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-[11px] text-slate-600">Account Holder Name *</Label>
+                          <Input
+                            placeholder="Beneficiary name"
+                            value={oneOffAccountHolder}
+                            onChange={(e) => setOneOffAccountHolder(e.target.value)}
+                            className="mt-1 h-9 text-xs"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-[11px] text-slate-600">Account Number *</Label>
+                          <Input
+                            placeholder="9-25 alphanumeric"
+                            value={oneOffAccountNumber}
+                            onChange={(e) => setOneOffAccountNumber(e.target.value)}
+                            className="mt-1 h-9 text-xs font-mono"
+                          />
+                        </div>
+                        <div>
+                          <Label className="text-[11px] text-slate-600">IFSC Code *</Label>
+                          <Input
+                            placeholder="ICIC0001234"
+                            maxLength={11}
+                            value={oneOffIfsc}
+                            onChange={(e) => setOneOffIfsc(e.target.value.toUpperCase())}
+                            className="mt-1 h-9 text-xs font-mono uppercase"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <Label className="text-[11px] text-slate-600">Branch Name (Optional)</Label>
+                          <Input
+                            placeholder="Branch name"
+                            value={oneOffBranch}
+                            onChange={(e) => setOneOffBranch(e.target.value)}
+                            className="mt-1 h-9 text-xs"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <p className="text-[10px] text-slate-500">
+                  These payment details are frozen on this Bill of Supply snapshot when generated. Tax treatment is determined by invoice tax rules and all received payments must still be recorded in the ledger.
+                </p>
+              </div>
+            )}
+
             <div>
               <Label className="text-xs font-medium text-slate-700">Invoice Notes / Remarks</Label>
               <Input
@@ -870,19 +1144,19 @@ export default function InvoicesPage() {
       {/* Invoice Detail View Modal */}
       {activeInvoice && (
         <Dialog open={!!activeInvoice} onOpenChange={() => setActiveInvoice(null)}>
-          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
-            <DialogHeader>
-              <div className="flex items-center justify-between">
-                <DialogTitle className="text-lg font-bold text-[#0B1E36]">
+          <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
+            <DialogHeader className="text-left">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pr-6">
+                <DialogTitle className="text-base sm:text-lg font-bold text-[#0B1E36] leading-snug text-left">
                   Invoice {activeInvoice.invoiceNumber}
                 </DialogTitle>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <WhatsAppShareButton doc={activeInvoice} docType="INVOICE" />
                   <Button
                     size="sm"
                     variant="outline"
                     onClick={() => window.open(`/api/v1/invoices/${activeInvoice.id}/print`, "_blank")}
-                    className="text-xs"
+                    className="text-xs whitespace-nowrap"
                   >
                     <Printer className="w-3.5 h-3.5 mr-1.5" />
                     Print A4
@@ -986,6 +1260,28 @@ export default function InvoicesPage() {
                   <span>₹{Number(activeInvoice.outstandingAmount ?? activeInvoice.balanceAmount ?? 0).toFixed(2)}</span>
                 </div>
               </div>
+
+              {activeInvoice.snapshotPayload?.paymentDetails && (() => {
+                const pd = activeInvoice.snapshotPayload.paymentDetails;
+                const summary = getPaymentDetailsSummaryParts(pd);
+                if (!summary.hasBank && !summary.hasUpi) return null;
+                return (
+                  <div className="bg-blue-50/50 border border-blue-200/80 rounded-lg p-3 space-y-1 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-[#0B1E36]">Frozen Payment Collection Details</span>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-white border border-blue-200 text-blue-800">
+                        {pd.sourceType === "ONE_OFF"
+                          ? "One-Off"
+                          : pd.sourceType === "SAVED_ACCOUNT"
+                          ? "Saved Alternate"
+                          : "Primary Account"}
+                      </span>
+                    </div>
+                    {summary.hasBank && <div className="text-slate-700">{summary.bankLine}</div>}
+                    {summary.hasUpi && <div className="text-[#0B1E36] font-medium">{summary.upiLine}</div>}
+                  </div>
+                );
+              })()}
             </div>
 
             <DialogFooter>

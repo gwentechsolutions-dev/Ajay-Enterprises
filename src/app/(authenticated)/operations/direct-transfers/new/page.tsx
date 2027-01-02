@@ -327,32 +327,32 @@ export default function NewDirectTransferPage() {
   };
 
   return (
-    <div className="space-y-6 pb-12">
+    <div className="space-y-6 pb-12 min-w-0 overflow-x-hidden">
       {/* Top Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
-        <div className="flex items-center gap-3">
-          <Link href="/operations/direct-transfers">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4 border-b border-slate-200 pb-4">
+        <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0">
+          <Link href="/operations/direct-transfers" className="shrink-0">
             <Button variant="ghost" size="icon" className="h-9 w-9">
               <ArrowLeft className="h-5 w-5" />
             </Button>
           </Link>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold text-slate-900 tracking-tight">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-snug">
                 New Direct Site-to-Site Transfer
               </h1>
-              <Badge className="bg-[#0B1E36] text-white text-[11px] font-semibold">
+              <Badge className="bg-[#0B1E36] text-white text-[11px] font-semibold w-fit whitespace-nowrap shrink-0">
                 DSTN Workflow
               </Badge>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
-              AJAY ENTERPRISES • Coordinated Custody Transfer & Zero Godown Intermediate Touchpoint
+            <p className="text-xs text-slate-500 mt-0.5 leading-snug">
+              AJAY ENTERPRISES • Coordinated Custody Transfer &amp; Zero Godown Intermediate Touchpoint
             </p>
           </div>
         </div>
 
         {/* Stepper Progress Bar */}
-        <div className="flex items-center gap-2 text-xs font-medium">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 text-xs font-medium w-full lg:w-auto">
           {[
             { num: 1, label: "Transfer Details" },
             { num: 2, label: "Select Materials" },
@@ -365,7 +365,7 @@ export default function NewDirectTransferPage() {
                 if (s.num < currentStep) setCurrentStep(s.num as any);
               }}
               className={cn(
-                "flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition-all cursor-pointer",
+                "flex items-center justify-center sm:justify-start gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full border transition-all cursor-pointer whitespace-nowrap",
                 currentStep === s.num
                   ? "bg-[#0B1E36] text-white border-[#0B1E36] shadow-sm font-semibold"
                   : currentStep > s.num

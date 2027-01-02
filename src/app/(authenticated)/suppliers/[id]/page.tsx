@@ -72,23 +72,23 @@ export default function SupplierDetailPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 min-w-0 overflow-x-hidden">
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <Link href="/suppliers">
+      <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0">
+        <Link href="/suppliers" className="shrink-0">
           <Button variant="outline" size="sm" className="h-8 w-8 p-0 rounded-lg">
             <ArrowLeft className="h-4 w-4" />
           </Button>
         </Link>
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 leading-snug">
               {supplier.name}
             </h1>
-            <Badge variant="outline" className="font-mono text-xs bg-slate-100">
+            <Badge variant="outline" className="font-mono text-xs bg-slate-100 whitespace-nowrap shrink-0">
               {supplier.supplierCode}
             </Badge>
-            <Badge variant="outline" className="bg-slate-100 text-slate-700">
+            <Badge variant="outline" className="bg-slate-100 text-slate-700 whitespace-nowrap shrink-0">
               {supplier.supplierType}
             </Badge>
           </div>

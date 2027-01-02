@@ -465,7 +465,7 @@ export default function CustomersPage() {
               <FormFieldError id="custName-error" error={fieldErrors.name} />
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <Label htmlFor="custMobile" required>Primary Mobile</Label>
                 <Input
@@ -526,7 +526,7 @@ export default function CustomersPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <Label required>GST Registration</Label>
                 <SearchableCombobox

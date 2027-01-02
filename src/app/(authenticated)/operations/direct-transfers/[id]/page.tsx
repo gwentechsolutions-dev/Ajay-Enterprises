@@ -624,31 +624,31 @@ export default function DirectTransferDetailPage() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6 pb-12">
+    <div className="max-w-6xl mx-auto space-y-6 pb-12 min-w-0 overflow-x-hidden">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-slate-200 pb-4">
-        <div className="flex items-center gap-3">
-          <Link href="/operations/direct-transfers">
-            <Button variant="outline" size="sm">
+      <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3 sm:gap-4 border-b border-slate-200 pb-4">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 w-full lg:w-auto min-w-0">
+          <Link href="/operations/direct-transfers" className="w-fit shrink-0">
+            <Button variant="outline" size="sm" className="whitespace-nowrap">
               <ArrowLeft className="h-4 w-4 mr-1.5" />
               Transfers Register
             </Button>
           </Link>
-          <div>
-            <div className="flex items-center gap-3">
-              <h1 className="text-xl font-bold font-mono tracking-tight text-slate-900">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold font-mono tracking-tight text-slate-900 break-all sm:break-normal">
                 {transfer.transferNumber}
               </h1>
               {getStatusBadge(transfer.status)}
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5 leading-snug">
               AJAY ENTERPRISES Direct Site Transfer Control Panel • Created on{" "}
               {new Date(transfer.createdAt).toLocaleString()}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
           <Button variant="outline" size="sm" asChild>
             <a
               href={`/api/v1/direct-transfers/${transfer.id}/print`}
@@ -709,12 +709,12 @@ export default function DirectTransferDetailPage() {
       {/* Linked Documents Central Grid */}
       <Card className="border-blue-100 bg-gradient-to-r from-blue-50/40 via-white to-slate-50/50 shadow-sm">
         <CardHeader className="py-3 px-4 border-b border-blue-100/60">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wide">
-              <ShieldCheck className="h-4 w-4 text-blue-600" />
-              Linked Multi-Document Lifecycle Coordination
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-slate-800 uppercase tracking-wide leading-snug">
+              <ShieldCheck className="h-4 w-4 text-blue-600 shrink-0" />
+              <span>Linked Multi-Document Lifecycle Coordination</span>
             </div>
-            <Badge variant="outline" className="text-[10px] bg-white font-mono">
+            <Badge variant="outline" className="text-[10px] bg-white font-mono w-fit whitespace-nowrap shrink-0">
               DSTN Master: {transfer.transferNumber}
             </Badge>
           </div>
@@ -1480,13 +1480,13 @@ export default function DirectTransferDetailPage() {
                     key={item.itemId}
                     className="p-3 bg-slate-50 rounded border border-slate-100 space-y-2"
                   >
-                    <div className="flex justify-between items-center text-xs">
+                    <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-1.5 text-xs">
                       <span className="font-bold text-slate-900">{item.materialName}</span>
-                      <Badge variant="outline" className="font-mono">
+                      <Badge variant="outline" className="font-mono w-fit whitespace-nowrap shrink-0">
                         Collected: {item.baseQty}
                       </Badge>
                     </div>
-                    <div className="grid grid-cols-6 gap-2 text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-2 items-end text-xs">
                       <div>
                         <Label className="text-[10px] font-semibold text-emerald-700">Accepted *</Label>
                         <Input

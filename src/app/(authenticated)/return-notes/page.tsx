@@ -1598,27 +1598,27 @@ export default function MaterialReturnsPage() {
                       hasDiscrepancy ? "bg-amber-50/70 border-amber-300" : "bg-white border-slate-200"
                     )}
                   >
-                    <div className="flex items-center justify-between">
-                      <div>
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div className="leading-snug">
                         <span className="font-bold text-slate-900">{item.materialName}</span>
                         <span className="text-slate-500 text-[11px] ml-1">({item.size || "Standard"})</span>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-mono">
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <span className="text-[10px] bg-slate-100 text-slate-700 px-2 py-0.5 rounded font-mono whitespace-nowrap">
                           Driver Collected: <strong>{item.driverCollectedQty}</strong>
                         </span>
                         {hasDiscrepancy && (
-                          <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[9px] font-bold">
+                          <Badge className="bg-amber-100 text-amber-900 border-amber-300 text-[9px] font-bold whitespace-nowrap">
                             Discrepancy Detected
                           </Badge>
                         )}
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-5 gap-2">
-                      <div>
-                        <Label className="text-[10px] text-slate-600 font-semibold block mb-0.5">Yard Received *</Label>
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 sm:gap-2 items-end">
+                      <div className="flex flex-col justify-end">
+                        <Label className="text-[10px] text-slate-600 font-semibold block mb-1">Yard Received *</Label>
                         <Input
                           type="number"
                           min={0}
@@ -1632,13 +1632,13 @@ export default function MaterialReturnsPage() {
                               ),
                             }));
                           }}
-                          className="h-8 text-xs font-bold font-mono"
+                          className="h-9 sm:h-8 text-xs font-bold font-mono"
                           required
                         />
                       </div>
 
-                      <div>
-                        <Label className="text-[10px] text-emerald-700 font-semibold block mb-0.5">Accepted (Good) *</Label>
+                      <div className="flex flex-col justify-end">
+                        <Label className="text-[10px] text-emerald-700 font-semibold block mb-1">Accepted (Good) *</Label>
                         <Input
                           type="number"
                           min={0}
@@ -1652,13 +1652,13 @@ export default function MaterialReturnsPage() {
                               ),
                             }));
                           }}
-                          className="h-8 text-xs font-mono text-emerald-700 font-bold"
+                          className="h-9 sm:h-8 text-xs font-mono text-emerald-700 font-bold"
                           required
                         />
                       </div>
 
-                      <div>
-                        <Label className="text-[10px] text-amber-700 font-semibold block mb-0.5">Damaged</Label>
+                      <div className="flex flex-col justify-end">
+                        <Label className="text-[10px] text-amber-700 font-semibold block mb-1">Damaged</Label>
                         <Input
                           type="number"
                           min={0}
@@ -1672,12 +1672,12 @@ export default function MaterialReturnsPage() {
                               ),
                             }));
                           }}
-                          className="h-8 text-xs font-mono text-amber-700 font-semibold"
+                          className="h-9 sm:h-8 text-xs font-mono text-amber-700 font-semibold"
                         />
                       </div>
 
-                      <div>
-                        <Label className="text-[10px] text-red-700 font-semibold block mb-0.5">Missing</Label>
+                      <div className="flex flex-col justify-end">
+                        <Label className="text-[10px] text-red-700 font-semibold block mb-1">Missing</Label>
                         <Input
                           type="number"
                           min={0}
@@ -1691,29 +1691,31 @@ export default function MaterialReturnsPage() {
                               ),
                             }));
                           }}
-                          className="h-8 text-xs font-mono text-red-700 font-semibold"
+                          className="h-9 sm:h-8 text-xs font-mono text-red-700 font-semibold"
                         />
                       </div>
 
-                      <div>
-                        <Label className="text-[10px] text-slate-600 font-semibold block mb-0.5">QC Condition</Label>
-                        <select
+                      <div className="col-span-2 sm:col-span-1 flex flex-col justify-end">
+                        <Label className="text-[10px] text-slate-600 font-semibold block mb-1">QC Condition</Label>
+                        <SearchableCombobox
+                          options={[
+                            { value: "GOOD", label: "GOOD" },
+                            { value: "FAIR", label: "FAIR" },
+                            { value: "DAMAGED", label: "DAMAGED" },
+                            { value: "REPAIRABLE", label: "REPAIRABLE" },
+                            { value: "SCRAP", label: "SCRAP" },
+                          ]}
                           value={item.condition}
-                          onChange={(e) => {
-                            const val = e.target.value as any;
+                          onChange={(val) => {
                             setInspectionForm((prev) => ({
                               ...prev,
-                              items: prev.items.map((it, i) => (i === idx ? { ...it, condition: val } : it)),
+                              items: prev.items.map((it, i) => (i === idx ? { ...it, condition: (val as any) || "GOOD" } : it)),
                             }));
                           }}
-                          className="h-8 text-xs w-full rounded-md border border-slate-300 bg-white px-1.5 py-0.5 text-slate-700"
-                        >
-                          <option value="GOOD">GOOD</option>
-                          <option value="FAIR">FAIR</option>
-                          <option value="DAMAGED">DAMAGED</option>
-                          <option value="REPAIRABLE">REPAIRABLE</option>
-                          <option value="SCRAP">SCRAP</option>
-                        </select>
+                          allowClear={false}
+                          showSearch={false}
+                          triggerClassName="h-9 sm:h-8 text-xs py-0 px-2.5"
+                        />
                       </div>
                     </div>
 
@@ -1727,7 +1729,7 @@ export default function MaterialReturnsPage() {
                           items: prev.items.map((it, i) => (i === idx ? { ...it, inspectionRemarks: val } : it)),
                         }));
                       }}
-                      className="h-7 text-[11px]"
+                      className="h-9 sm:h-7 text-xs sm:text-[11px]"
                     />
                   </div>
                 );
@@ -1735,9 +1737,9 @@ export default function MaterialReturnsPage() {
             </div>
 
             {/* Inspector Identity */}
-            <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200">
               <div>
-                <Label className="text-xs font-semibold" required>Inspector Full Name *</Label>
+                <Label className="text-xs font-semibold" required>Inspector Full Name</Label>
                 <Input
                   value={inspectionForm.inspectorName}
                   onChange={(e) => setInspectionForm({ ...inspectionForm, inspectorName: e.target.value })}

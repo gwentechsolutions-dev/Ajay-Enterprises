@@ -133,15 +133,101 @@ export const createInvoiceSchema = z.object({
 
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
 
-export const generateRentalInvoiceFromStatementSchema = z.object({
-  statementId: z.string().uuid("Valid rental statement ID is required"),
-  invoiceDate: z.string().optional(),
-  dueDate: z.string().optional(),
-  notes: z.string().optional().nullable(),
-  taxTreatment: z.enum(["TAX_INVOICE", "BILL_OF_SUPPLY"]).default("TAX_INVOICE"),
-  transportCharges: z.coerce.number().min(0, "Transport charges cannot be negative").optional().nullable(),
-  transportDescription: z.string().optional().nullable(),
-});
+export const paymentDetailsOverrideSchema = z
+  .object({
+    label: z.string().max(80).optional().nullable(),
+    paymentMode: z.enum(["BANK_ONLY", "UPI_ONLY", "BANK_AND_UPI"]).default("UPI_ONLY"),
+    bankName: z.string().max(120).optional().nullable(),
+    accountHolderName: z.string().max(120).optional().nullable(),
+    accountNumber: z.string().max(30).optional().nullable(),
+    ifscCode: z.string().max(15).optional().nullable(),
+    branchName: z.string().max(120).optional().nullable(),
+    upiId: z
+      .string()
+      .regex(/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/, "Invalid UPI ID format (e.g. name@okaxis)")
+      .optional()
+      .nullable()
+      .or(z.literal("")),
+    upiMobile: z
+      .string()
+      .regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit GPay / UPI mobile number")
+      .optional()
+      .nullable()
+      .or(z.literal("")),
+  })
+  .superRefine((data, ctx) => {
+    const hasUpi = Boolean(data.upiId?.trim() || data.upiMobile?.trim());
+    const hasBank = Boolean(data.bankName?.trim() || data.accountNumber?.trim() || data.ifscCode?.trim());
+
+    if (data.paymentMode === "UPI_ONLY" && !hasUpi) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Enter a GPay / UPI mobile number or UPI ID",
+        path: ["upiMobile"],
+      });
+    }
+
+    if (data.paymentMode === "BANK_ONLY" || data.paymentMode === "BANK_AND_UPI") {
+      if (!data.bankName?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Bank name is required",
+          path: ["bankName"],
+        });
+      }
+      if (!data.accountHolderName?.trim()) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Account holder name is required",
+          path: ["accountHolderName"],
+        });
+      }
+      const acc = data.accountNumber?.trim() || "";
+      if (!acc || acc.length < 9 || acc.length > 25 || !/^[0-9A-Za-z]+$/.test(acc)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Account number must be 9-25 alphanumeric characters",
+          path: ["accountNumber"],
+        });
+      }
+      const ifsc = data.ifscCode?.trim().toUpperCase() || "";
+      if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Enter a valid 11-character IFSC code (e.g. HDFC0001234)",
+          path: ["ifscCode"],
+        });
+      }
+    }
+
+    if (data.paymentMode === "BANK_AND_UPI" && !hasUpi && !hasBank) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Provide bank account or GPay/UPI details",
+        path: ["upiMobile"],
+      });
+    }
+  });
+
+export const generateRentalInvoiceFromStatementSchema = z
+  .object({
+    statementId: z.string().uuid("Valid rental statement ID is required"),
+    invoiceDate: z.string().optional(),
+    dueDate: z.string().optional(),
+    notes: z.string().optional().nullable(),
+    taxTreatment: z.enum(["TAX_INVOICE", "BILL_OF_SUPPLY"]).default("TAX_INVOICE"),
+    transportCharges: z.coerce.number().min(0, "Transport charges cannot be negative").optional().nullable(),
+    transportDescription: z.string().optional().nullable(),
+    paymentBankAccountId: z.string().uuid("Valid payment account ID is required").optional().nullable(),
+    paymentDetailsOverride: paymentDetailsOverrideSchema.optional().nullable(),
+  })
+  .refine(
+    (data) => !(data.paymentBankAccountId && data.paymentDetailsOverride),
+    {
+      message: "Choose either a saved payment account or one-off payment details, not both.",
+      path: ["paymentDetailsOverride"],
+    }
+  );
 
 // ------------------------------------------------------------------------------
 // 4. Credit & Debit Note Schemas

@@ -1233,8 +1233,8 @@ export default function DeliveryNotesPage() {
 
       {/* Filters & Search */}
       <Card className="border-slate-200">
-        <CardContent className="pt-6">
-          <div className="flex flex-col sm:flex-row gap-4 justify-between items-center">
+        <CardContent className="p-4 sm:pt-6">
+          <div className="flex flex-col sm:flex-row gap-3 sm:gap-4 justify-between items-stretch sm:items-center">
             <div className="relative w-full sm:w-80">
               <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
               <Input
@@ -1244,9 +1244,9 @@ export default function DeliveryNotesPage() {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <div className="flex items-center gap-2 w-full sm:w-auto">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
               <span className="text-xs font-medium text-slate-500">Status:</span>
-              <div className="flex flex-wrap gap-1">
+              <div className="grid grid-cols-2 sm:flex gap-2 sm:gap-1 w-full sm:w-auto">
                 {["ALL", "DRAFT", "DISPATCHED", "DELIVERED"].map((st) => (
                   <Button
                     key={st}
@@ -1255,8 +1255,8 @@ export default function DeliveryNotesPage() {
                     onClick={() => setStatusFilter(st)}
                     className={
                       statusFilter === st
-                        ? "bg-[#0B1E36] text-white text-xs h-8"
-                        : "text-slate-600 text-xs h-8"
+                        ? "bg-[#0B1E36] text-white text-xs h-9 sm:h-8 w-full sm:w-auto justify-center"
+                        : "text-slate-600 text-xs h-9 sm:h-8 w-full sm:w-auto justify-center"
                     }
                   >
                     {st}
@@ -2315,21 +2315,23 @@ export default function DeliveryNotesPage() {
 
       {/* E-WAY BILL MODAL (VIEW OR GENERATE) */}
       <Dialog open={isEwbModalOpen} onOpenChange={setIsEwbModalOpen}>
-        <DialogContent className="max-w-lg sm:max-w-xl w-full max-h-[90vh] overflow-y-auto overflow-x-hidden p-6">
-          <DialogHeader className="pb-2">
-            <div className="flex items-center justify-between gap-2">
-              <DialogTitle className="text-lg font-bold text-slate-900 flex items-center gap-2">
-                <FileDigit className="h-5 w-5 text-[#F26522]" />
-                {selectedDN?.eWayBillNumber && !showRegenerateForm
-                  ? "Statutory E-Way Bill Details"
-                  : "Generate Statutory E-Way Bill"}
+        <DialogContent className="max-w-lg sm:max-w-xl w-full max-h-[90vh] overflow-y-auto overflow-x-hidden p-4 sm:p-6">
+          <DialogHeader className="pb-2 text-left">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pr-6">
+              <DialogTitle className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2 leading-snug text-left">
+                <FileDigit className="h-5 w-5 text-[#F26522] shrink-0" />
+                <span>
+                  {selectedDN?.eWayBillNumber && !showRegenerateForm
+                    ? "Statutory E-Way Bill Details"
+                    : "Generate Statutory E-Way Bill"}
+                </span>
               </DialogTitle>
               <Badge
                 variant="outline"
                 className={
                   activeEwbProvider === "WHITEBOOKS"
-                    ? "bg-blue-50 text-blue-700 border-blue-200 text-[11px] font-semibold"
-                    : "bg-purple-50 text-purple-700 border-purple-200 text-[11px] font-semibold"
+                    ? "bg-blue-50 text-blue-700 border-blue-200 text-[11px] font-semibold w-fit whitespace-nowrap shrink-0"
+                    : "bg-purple-50 text-purple-700 border-purple-200 text-[11px] font-semibold w-fit whitespace-nowrap shrink-0"
                 }
               >
                 {activeEwbProvider === "WHITEBOOKS" ? "WhiteBooks GSP · Sandbox" : "FYN Gateway · Backup"}
@@ -2408,27 +2410,27 @@ export default function DeliveryNotesPage() {
               <div className="space-y-2">
                 <Button
                   asChild
-                  className="w-full bg-[#F26522] hover:bg-[#ea580c] text-white flex items-center justify-center gap-2 text-xs font-semibold py-2.5 shadow-sm cursor-pointer"
+                  className="w-full h-auto min-h-[42px] whitespace-normal text-center leading-snug bg-[#F26522] hover:bg-[#ea580c] text-white flex items-center justify-center gap-2 text-xs font-semibold py-2.5 px-3 shadow-sm cursor-pointer"
                 >
                   <a href={`/api/v1/ewaybills/${selectedDN.eWayBillNumber}/print`} target="_blank" rel="noopener noreferrer">
-                    <FileText className="w-4 h-4" />
-                    View / Print Official Statutory E-Way Bill (Form GST EWB-01)
+                    <FileText className="w-4 h-4 shrink-0" />
+                    <span>View / Print Official Statutory E-Way Bill (Form GST EWB-01)</span>
                   </a>
                 </Button>
 
                 <Button
                   asChild
                   variant="outline"
-                  className="w-full border-slate-300 hover:bg-slate-100 text-slate-800 flex items-center justify-center gap-2 text-xs cursor-pointer"
+                  className="w-full h-auto min-h-[40px] whitespace-normal text-center border-slate-300 hover:bg-slate-100 text-slate-800 flex items-center justify-center gap-2 text-xs py-2 px-3 cursor-pointer"
                 >
                   <a href={`/api/v1/delivery-notes/${selectedDN.id}/print`} target="_blank" rel="noopener noreferrer">
-                    <Printer className="w-4 h-4 text-slate-600" />
-                    Print Material Delivery Note (DN)
+                    <Printer className="w-4 h-4 text-slate-600 shrink-0" />
+                    <span>Print Material Delivery Note (DN)</span>
                   </a>
                 </Button>
 
                 {selectedDN.status !== "DELIVERED" ? (
-                  <div className="grid grid-cols-3 gap-2 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                     <Button
                       type="button"
                       variant="outline"
