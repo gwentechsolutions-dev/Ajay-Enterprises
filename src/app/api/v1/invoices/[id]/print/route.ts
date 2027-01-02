@@ -9,6 +9,34 @@ import {
   getPaymentDetailsSummaryParts,
   type FrozenPaymentDetails,
 } from "@/lib/accounting/payment-details";
+import { amountToIndianWords } from "@/lib/accounting/number-to-words";
+import { INDIAN_STATES } from "@/lib/constants/geo-locations";
+
+type InvoiceCopyOption = {
+  key: "original" | "duplicate" | "triplicate";
+  shortLabel: string;
+  label: string;
+};
+
+function getInvoiceCopyOptions(invoiceType: string): InvoiceCopyOption[] {
+  if (invoiceType === "SALES") {
+    return [
+      { key: "original", shortLabel: "Original", label: "ORIGINAL FOR RECIPIENT" },
+      { key: "duplicate", shortLabel: "Duplicate", label: "DUPLICATE FOR TRANSPORTER" },
+      { key: "triplicate", shortLabel: "Triplicate", label: "TRIPLICATE FOR SUPPLIER" },
+    ];
+  }
+  return [
+    { key: "original", shortLabel: "Original", label: "ORIGINAL FOR RECIPIENT" },
+    { key: "duplicate", shortLabel: "Duplicate", label: "DUPLICATE FOR SUPPLIER" },
+  ];
+}
+
+function getStateDisplay(code?: string | null): string {
+  const normalized = (code || "").trim().padStart(2, "0");
+  const matched = INDIAN_STATES.find((s) => s.code === normalized);
+  return matched ? `${matched.name} (${normalized})` : `State Code ${normalized || "N/A"}`;
+}
 
 function extractStoragePath(urlOrPath?: string | null): string | null {
   if (!urlOrPath) return null;
@@ -140,6 +168,21 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
 
     const isNonGstBill = snap?.taxTreatment ? snap.taxTreatment==="BILL_OF_SUPPLY" : Number(invoice.totalTaxAmount)===0;
     const docTitle = isNonGstBill ? "Bill of Supply (Non-GST)" : "Tax Invoice";
+    const copyOptions = getInvoiceCopyOptions(invoice.invoiceType);
+    const requestedCopy = (req.nextUrl.searchParams.get("copy") || "original").toLowerCase();
+    const activeCopy = copyOptions.find((c) => c.key === requestedCopy) || copyOptions[0];
+    const placeOfSupplyDisplay = getStateDisplay(invoice.placeOfSupply);
+    const grandTotalInWords = amountToIndianWords(invoice.grandTotal);
+    const copySwitcherHtml = copyOptions
+      .map(
+        (c) =>
+          `<a href="?copy=${c.key}" style="text-decoration:none;padding:5px 9px;border-radius:5px;font-size:11px;font-weight:600;white-space:nowrap;${
+            c.key === activeCopy.key
+              ? "background:#ffffff;color:#0B1E36;"
+              : "background:rgba(255,255,255,0.12);color:#e2e8f0;border:1px solid rgba(255,255,255,0.2);"
+          }">${c.shortLabel}</a>`
+      )
+      .join("");
 
     const html = `<!DOCTYPE html>
 <html lang="en">
@@ -253,6 +296,9 @@ ${policy?.eInvoiceReview&&!invoice.irn?"<strong>Pending IRN review · do not iss
       <span class="badge ${invoice.paymentStatus === "PAID" ? "status-paid" : "status-unpaid"}" style="font-size: 10px; white-space: nowrap;">${invoice.paymentStatus}</span>
     </div>
     <div class="print-toolbar-actions">
+      <div style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;">
+        ${copySwitcherHtml}
+      </div>
       <button onclick="window.print()" style="background: #F26522; color: #ffffff; border: none; padding: 7px 14px; border-radius: 6px; font-weight: 600; font-size: 12.5px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; box-shadow: 0 1px 3px rgba(0,0,0,0.2); white-space: nowrap;">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
         Print / Save PDF
@@ -274,8 +320,11 @@ ${policy?.eInvoiceReview&&!invoice.irn?"<strong>Pending IRN review · do not iss
       <p style="margin: 2px 0;"><strong>Phone:</strong> ${phone} | <strong>Email:</strong> ${email}</p>
     </div>
     <div style="text-align: right;">
+      <div style="display:inline-block;border:1px solid #0B1E36;color:#0B1E36;font-size:8.5px;font-weight:700;letter-spacing:0.4px;padding:2px 8px;border-radius:3px;margin-bottom:5px;text-transform:uppercase;">
+        ${safe(activeCopy.label)}
+      </div>
       <h2 style="margin: 0; font-size: 16px; color: ${isNonGstBill ? "#0B1E36" : "#F26522"}; text-transform: uppercase;">
-        ${isNonGstBill ? "BILL OF SUPPLY (NON-GST)" : "TAX INVOICE"}
+        ${isNonGstBill ? "BILL OF SUPPLY" : "TAX INVOICE"}
       </h2>
       <p style="margin: 2px 0; font-size: 13px; font-weight: bold;">${invoice.invoiceNumber}</p>
       <p style="margin: 2px 0;"><strong>Date:</strong> ${new Date(invoice.invoiceDate).toLocaleDateString("en-IN")}</p>
@@ -298,7 +347,7 @@ ${policy?.eInvoiceReview&&!invoice.irn?"<strong>Pending IRN review · do not iss
       <h3 style="margin: 0 0 4px 0; font-size: 11px; color: #64748b; text-transform: uppercase;">Delivery Site / Destination:</h3>
       <p style="margin: 0; font-weight: bold;">${invoice.customerSite?.siteName || "Consolidated / Multi-Site"}</p>
       <p style="margin: 2px 0;">${invoice.customerSite?.fullAddress || ""}</p>
-      <p style="margin: 2px 0;"><strong>Place of Supply:</strong> State Code ${invoice.placeOfSupply} (${invoice.isInterState ? "Inter-State" : "Intra-State"})</p>
+      <p style="margin: 2px 0;"><strong>Place of Supply:</strong> ${safe(placeOfSupplyDisplay)} (${invoice.isInterState ? "Inter-State" : "Intra-State"})</p>
       ${invoice.rentalStatement ? `<p style="margin: 2px 0; color: #0284c7;"><strong>Statement Ref:</strong> ${invoice.rentalStatement.statementNumber}</p>` : ""}
     </div>
   </div>
@@ -337,6 +386,11 @@ ${policy?.eInvoiceReview&&!invoice.irn?"<strong>Pending IRN review · do not iss
     </div>
     <div class="tot-row" style="color: #059669;"><span>Amount Paid:</span><span>₹${Number(invoice.paidAmount).toFixed(2)}</span></div>
     <div class="tot-row" style="font-weight: bold; color: #dc2626;"><span>Balance Outstanding:</span><span>₹${Number(invoice.outstandingAmount).toFixed(2)}</span></div>
+  </div>
+
+  <div style="margin-top: 10px; border: 1px solid #cbd5e1; border-radius: 4px; padding: 7px 10px; font-size: 10px; background: #f8fafc;">
+    <strong style="color: #0B1E36;">Total Amount in Words:</strong>
+    <span style="color: #1e293b; font-weight: 600;">${safe(grandTotalInWords)}</span>
   </div>
 
   <div style="margin-top: 16px; border: 1px dashed #cbd5e1; border-radius: 4px; padding: 10px; font-size: 10px; background: #fdfdfd; display: flex; justify-content: space-between; align-items: center; gap: 12px;">

@@ -3,7 +3,12 @@ import { db } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { requirePermission } from "@/lib/permissions";
 import { documentSeriesSchema } from "@/lib/schemas/document-series";
-import { DOCUMENT_TYPES, getCurrentFiscalYear, formatDocumentNumber } from "@/lib/document-series";
+import {
+  DOCUMENT_TYPES,
+  getCurrentFiscalYear,
+  formatDocumentNumber,
+  validateStatutoryDocumentNumber,
+} from "@/lib/document-series";
 import { logAuditEvent } from "@/lib/audit";
 import { validationErrorResponse } from "@/lib/api-validation";
 
@@ -58,6 +63,25 @@ export async function POST(req: NextRequest) {
     }
 
     const data = parsed.data;
+    const samplePreview = formatDocumentNumber(
+      data.prefix,
+      data.currentCounter + 1,
+      data.padding,
+      data.suffix || ""
+    );
+    const ruleCheck = validateStatutoryDocumentNumber(data.documentType, samplePreview);
+    if (!ruleCheck.valid) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: "RULE_46B_INVALID_SERIES",
+            message: ruleCheck.reason,
+          },
+        },
+        { status: 422 }
+      );
+    }
 
     const series = await db.documentSeries.upsert({
       where: {

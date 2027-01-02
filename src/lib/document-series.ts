@@ -8,10 +8,10 @@ export const DOCUMENT_TYPES = [
   { id: "STN", label: "Stock Transfer Note (STN)", defaultPrefix: "AE/STN/" },
   { id: "HDN", label: "Hiring Delivery Note (HDN)", defaultPrefix: "AE/HDN/" },
   { id: "HRN", label: "Hiring Return Note (HRN)", defaultPrefix: "AE/HRN/" },
-  { id: "INV_RENTAL", label: "Monthly Rental Invoice", defaultPrefix: "AE/INV/" },
-  { id: "SALES_INV", label: "Material Sales Invoice", defaultPrefix: "AE/INV-S/" },
-  { id: "HIRING_INV", label: "Hiring Out Invoice", defaultPrefix: "AE/INV-H/" },
-  { id: "SERVICE_INV", label: "Service / Repair Invoice", defaultPrefix: "AE/INV-SRV/" },
+  { id: "INV_RENTAL", label: "Monthly Rental Invoice", defaultPrefix: "AEI/" },
+  { id: "SALES_INV", label: "Material Sales Invoice", defaultPrefix: "AES/" },
+  { id: "HIRING_INV", label: "Hiring Out Invoice", defaultPrefix: "AEH/" },
+  { id: "SERVICE_INV", label: "Service / Repair Invoice", defaultPrefix: "AERV/" },
   { id: "QUOTATION", label: "Quotation / Estimate", defaultPrefix: "AE/QT/" },
   { id: "PROFORMA", label: "Proforma Invoice", defaultPrefix: "AE/PI/" },
   { id: "PO", label: "Purchase Order", defaultPrefix: "AE/PO/" },
@@ -26,7 +26,7 @@ export const DOCUMENT_TYPES = [
   { id: "EWB", label: "E-Way Bill Reference", defaultPrefix: "EWB-" },
   { id: "PURCHASE_INV", label: "Purchase Invoice", defaultPrefix: "AE/PUR/" },
   { id: "CREDIT_NOTE", label: "Credit Note (CN)", defaultPrefix: "AE/CN/" },
-  { id: "DEBIT_NOTE", label: "Debit Note (DN-ADJ)", defaultPrefix: "AE/DN-ADJ/" },
+  { id: "DEBIT_NOTE", label: "Debit Note (DN-ADJ)", defaultPrefix: "AEDN/" },
   { id: "RECEIPT", label: "Customer Payment Receipt", defaultPrefix: "AE/REC/" },
   { id: "PAYMENT_VOUCHER", label: "Supplier / Expense Payment Voucher", defaultPrefix: "AE/PAY/" },
   { id: "JOURNAL", label: "General Ledger Journal", defaultPrefix: "AE/JRN/" },
@@ -53,6 +53,42 @@ export const DOCUMENT_TYPES = [
 ] as const;
 
 export type DocumentTypeId = (typeof DOCUMENT_TYPES)[number]["id"];
+
+/**
+ * Statutory tax documents subject to CGST Rule 46(b):
+ * - Maximum 16 characters
+ * - Only alphanumeric characters, hyphen (-), and slash (/)
+ */
+export const STATUTORY_TAX_DOCUMENT_TYPES = [
+  "INV_RENTAL",
+  "SALES_INV",
+  "HIRING_INV",
+  "SERVICE_INV",
+  "CREDIT_NOTE",
+  "DEBIT_NOTE",
+] as const;
+
+export function validateStatutoryDocumentNumber(
+  documentType: string,
+  formattedNumber: string
+): { valid: boolean; reason?: string } {
+  if (!(STATUTORY_TAX_DOCUMENT_TYPES as readonly string[]).includes(documentType)) {
+    return { valid: true };
+  }
+  if (formattedNumber.length > 16) {
+    return {
+      valid: false,
+      reason: `Generated number "${formattedNumber}" is ${formattedNumber.length} characters. Under CGST Rule 46(b), invoice/note numbers must be at most 16 characters.`,
+    };
+  }
+  if (!/^[A-Za-z0-9/-]+$/.test(formattedNumber)) {
+    return {
+      valid: false,
+      reason: `Generated number "${formattedNumber}" contains disallowed characters. Under CGST Rule 46(b), only letters, digits, "-" and "/" are permitted.`,
+    };
+  }
+  return { valid: true };
+}
 
 /**
  * Returns Indian Financial Year string for a given date (default 1 April to 31 March)
@@ -125,7 +161,13 @@ export async function generateNextDocumentNumber(
       data: { currentCounter: nextCounter },
     });
 
-    return formatDocumentNumber(series.prefix, nextCounter, series.padding, series.suffix || "");
+    const formatted = formatDocumentNumber(series.prefix, nextCounter, series.padding, series.suffix || "");
+    const ruleCheck = validateStatutoryDocumentNumber(documentType, formatted);
+    if (!ruleCheck.valid) {
+      throw new Error(ruleCheck.reason);
+    }
+
+    return formatted;
   };
 
   if (externalTx) {
